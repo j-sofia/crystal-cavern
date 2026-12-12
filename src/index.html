@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Crystal Cavern</title>
+<style>GAME_STYLE</style>
+</head>
+<body>
+<canvas id="cave" aria-label="Crystal Cavern mining field"></canvas>
+<div id="shade"></div>
+<div id="hud">
+  <section id="resources">
+    <div class="counter" id="money"><span data-icon="coin"></span><strong id="coins">0</strong></div>
+    <div class="counter" id="pack"><span data-icon="bag"></span><div><div><strong id="gems">0</strong><span class="slash"> / </span><span id="capacity">500</span></div><div class="meter"><div id="fill"></div></div></div></div>
+    <div id="surge" hidden title="Prism Surge breaks a bonus crystal every five smashes"></div>
+  </section>
+  <div id="location"><div class="eyebrow" id="depth"></div><span id="place"></span><button id="quest" title="Cave journal [J]"></button><div id="timer" hidden></div></div>
+  <div id="options"><button class="square" id="audio" aria-label="Mute" title="Toggle sound [B]"></button><button class="square" id="pause" title="Pause and controls [Esc]" aria-label="Pause" data-icon="pause"></button></div>
+  <button id="sell" title="Return to camp and sell [E]"><span data-icon="coin"></span>Sell <kbd>E</kbd></button>
+  <div id="health" hidden><span></span><div class="meter"><div></div></div></div>
+  <div id="clue" hidden><span></span><div class="meter"><div></div></div></div>
+  <div id="tracker" hidden><em></em><span></span></div>
+  <div id="gain"></div><div id="floaters"></div>
+  <div id="bottom">
+    <button id="upgrades" class="menu gold" title="Upgrade tools [U]"><span data-icon="upgrade"></span>Upgrades<kbd>U</kbd></button>
+    <div id="controls">
+      <span><kbd>WASD</kbd>Move</span>
+      <span id="smash"><i data-icon="left"></i>Smash</span>
+      <span id="vacuum"><i data-icon="right"></i>Aim vacuum</span>
+      <span id="dash"><kbd>Space</kbd>Dash</span>
+    </div>
+    <button id="caves" class="menu blue" title="Cave map [M]"><span data-icon="map"></span>Caves<kbd>M</kbd></button>
+  </div>
+  <div id="toast" role="status" hidden></div>
+</div>
+<div id="overlay" hidden><section role="dialog" aria-modal="true" aria-labelledby="headline" id="modal"></section></div>
+<div id="curtain"></div>
+<div id="loading">Crystal Cavern<small>Lighting the lanterns…</small></div>
+<script>GAME_CODE</script>
+</body>
+</html>

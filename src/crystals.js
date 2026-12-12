@@ -1,0 +1,206 @@
+﻿import {caves} from './expedition.js';
+import {createRelic} from './relics.js';
+export {caves};
+import * as T from 'three';
+import {random, TAU, sin, cos, rgb, attr, clamp} from './graphics.js';
+
+// Each palette holds a dark fracture color, a saturated body and a pale glint.
+const types={
+  Aqua:[0x123eac,0x00d7ff,0xaaffff,'Aquamarine'],
+  Iris:[0x4814ab,0xa552ff,0xf5caff,'Amethyst'],
+  Rose:[0x961873,0xff439d,0xffdbf6,'Rose quartz'],
+  Amber:[0xba3619,0xffac20,0xffffac,'Sunstone'],
+  Ruby:[0x921636,0xff4436,0xffda8f,'Fire opal'],
+  Lime:[0x076859,0x19f3a5,0xd1ff97,'Emerald'],
+  Ice:[0x1754aa,0x70c1ff,0xffffff,'Moonstone'],
+  Star:[0x4635a8,0xf08aff,0xfffbcc,'Star prism'],
+  Frost:[0x08558b,0x54f2f3,0xf4ffff,'Glacier glass'],
+  Boreal:[0x4a1386,0x427dff,0xa6ffad,'Aurorite'],
+  Coral:[0x88114a,0xff7153,0xffefbb,'Coral agate'],
+  Pearl:[0x764c96,0xffb3d7,0xfffeed,'Sea pearl'],
+  Brass:[0xa63a12,0xffcc22,0xfffddc,'Golden topaz'],
+  Volt:[0x431689,0x7b42fc,0xd8b8ff,'Voltaic quartz'],
+  Bolt:[0x2545b3,0x25dcff,0xffff8b,'Stormglass'],
+  Sand:[0x983535,0xe57f32,0xffeac6,'Sand opal'],
+  Rune:[0x135e50,0x88ec35,0xffefa7,'Runestone'],
+  Dark:[0x15174f,0x6122dd,0xc786ff,'Obsidian'],
+  Nova:[0x8c0553,0xff2c53,0xffdd88,'Novalite']
+};
+
+function crystalGeometry(seed) {
+  const rnd=random(seed),pos=[],data=[],norm=[],ed=[];
+  const put=(a,b,c,x,y,z,facet)=>{
+    pos.push(...a,...b,...c);
+    for(const v of [x,y,z]) { data.push(...v); norm.push(...facet); }
+    ed.push(1,0,0,0,1,0,0,0,1);
+  };
+  function prism(X,Z,height,rad,lx,lz,ang,n=6) {
+    const top=[],bottom=[];
+    const peak=[X+lx*1.07,height,Z+lz], shift=rnd()*10;
+    for(let i=0;i<n;i++) {
+      const a=ang+i*TAU/n, r=rad*(.94+.1*rnd());
+      const len=(.68+.13*rnd());
+      bottom.push([X+sin(a)*r*.89,-.06,Z+cos(a)*r*.89]);
+      top.push([X+lx*len+sin(a)*r,height*len+(.16*rad)*cos(a),Z+lz*len+cos(a)*r]);
+    }
+    for(let i=0;i<n;i++) {
+      const j=(i+1)%n, a=ang+(i+.5)*TAU/n;
+      const fact=.43+.25*sin(a*3.6+shift)+rnd()*.34-.12*sin(a);
+      const f=[fact,shift,0], t=[.8-.26*sin(a)+rnd()*.13,shift,1];
+      put(bottom[i],bottom[j],top[j],[0,0,0],[1,0,0],[1,1,0],f);
+      put(bottom[i],top[j],top[i],[0,0,0],[1,1,0],[0,1,0],f);
+      put(top[i],top[j],peak,[0,1,0],[1,1,0],[.5,1,1],t);
+    }
+  }
+  const sign=seed%2===0?1:-1;
+  prism(0,-.16,3.95,.855,.34*sign,-.16,.03+rnd()*.45);
+  prism(-.57*sign,.05,2.6,.53,-.84*sign,-.22,.18+rnd()*.5,5);
+  prism(.69*sign,.17,2.13,.49,.81*sign,.04,.54,5);
+  prism(-.32*sign,.56,1.75,.43,-.41*sign,.59,.3);
+  prism(.41*sign,.81,1.14,.37,.24*sign,.48,.73,5);
+  for(let i=0;i<6;i++){
+    let a=rnd()*TAU;
+    prism(sin(a)*1.17,cos(a)*1.08,.41+.56*rnd(),.14+.12*rnd(),sin(a)*.45,cos(a)*.45,rnd(),5);
+  }
+  const g=new T.BufferGeometry();
+  attr(g,'position',pos);attr(g,'info',data);attr(g,'facet',norm);attr(g,'bary',ed);
+  return g;
+}
+function crystalMaterial(colors) {
+  return new T.ShaderMaterial({
+    side:T.DoubleSide,
+    uniforms:{opacity:{value:1},dark:{value:rgb(colors[0])},mid:{value:rgb(colors[1])},light:{value:rgb(colors[2])},pulse:{value:0},flash:{value:0},damage:{value:0}},
+    vertexShader:`
+      attribute vec3 info,facet,bary;
+      varying vec3 uvw,f,p,bc;
+      void main(){
+        p=position;uvw=info;f=facet;bc=bary;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 uvw,f,p,bc;
+      uniform vec3 dark,mid,light;
+      uniform float pulse,flash,damage,opacity;
+      void main(){
+        float x=uvw.x,y=uvw.y,z=uvw.z;
+        float s=sin(f.y*11.);
+        float t=f.x*.92+.53*y-.51+.18*sin(f.y*5.+y*3.4)+z*.24;
+        t+=.09*step(.66,y+x*.15*s)+.21*step(y,(s+.25)*x*.34+.28);
+        t+=.13*step(.96,y+abs(x-.14)*.22)-.19*step(x+.18,y*.4);
+        t+=.15*step(x,.13+.05*s)*step(.22,y);
+        t+=.08*sin(p.y*2.5+p.x+f.y+pulse);
+        t+=.17*smoothstep(.2,.94,y)*step(.52,f.x);
+        t=mix(t,f.x*.62+.19+z*.23+.08*sin(f.y),f.z);
+        vec3 col=mix(dark,mid,smoothstep(-.25,.65,t));
+        col=mix(col,light,smoothstep(.66,1.18,t));
+        col+=light*(pow(max(0.,1.-y),4.)*.29+.15*pow(z,2.));
+        float band=abs(.68-y*.66-x*.26+.35*sin(pulse*.54+f.y));
+        col+=.21*light*(1.-smoothstep(.012,.035,band))*step(.79,f.x)*(1.-f.z);
+        vec3 sm=smoothstep(vec3(0.),1.15*fwidth(bc),bc);
+        float border=1.-min(min(sm.x,sm.y),sm.z);
+        if(f.z<.5){
+          vec2 edge=abs(uvw.xy-.5);
+          vec2 line=smoothstep(vec2(.5)-max(vec2(.009),1.3*fwidth(uvw.xy)),vec2(.5),edge);
+          border=max(line.x,line.y);
+        }
+        col=mix(col,light+.25,border*(.28+.42*y));
+        if(damage>.05){
+          float crack=fract(p.y*.92+f.y*.37+p.x*.34+abs(fract(x*1.75)-.45)*.31);
+          col=mix(col,light+.55,step(crack,.024)*step(.98-damage*.8,fract(p.y*.4+f.y)));
+        }
+        col+=flash*(light+.65);
+        gl_FragColor=vec4(col,opacity);
+      }`
+  });
+}
+
+export function buildNodes(index) {
+  const cave=caves[index];
+  // Four puzzle sites with room for circling, three rich veins and nine common ones.
+  const layout=[
+    [2.96,.16,0,1.04],[-4.06,2.95,1,.89],[7.06,-4.77,2,.87],[-9.6,-.5,0,.83],
+    [9.42,4.23,1,.86],[-.23,9.3,0,.91],[-9.75,10.47,2,.96],
+    [14.41,-5.07,3,1],[14.75,1.15,0,.91],[-14.71,-4.53,1,1.05],
+    [-14.6,3.22,3,1.04],[14.1,11.56,2,1.06],[-14.42,12.3,1,.91],
+    [6.24,13,0,1.04],[-5.35,13,3,1],[4.15,5.16,3,1]
+  ];
+  const rnd=random(index*137+121);
+  if(index>0){
+    // Vary the focal points while keeping every relic approachable from both sides.
+    const swap=(a,b)=>{[layout[a][2],layout[b][2]]=[layout[b][2],layout[a][2]];};
+    if(index%2) swap(1,15);
+    if(index%3===2) swap(0,15);
+    if(index%4===2) swap(6,14);
+    if(index%3===0) swap(7,11);
+    if(index%2) swap(10,9);
+    if(index>=4)swap(4,13);
+    for(let i=0;i<layout.length;i++){
+      const p=layout[i],k=p[2]===3?.29:i===0?.16:.58;
+      p[0]+=(rnd()*2-1)*k; p[1]+=(rnd()*2-1)*k;
+    }
+  }
+  return layout.map(([x,z,tier,s],i)=>{
+    const kind=tier===3?cave.kind:null;
+    if(kind)s=1;
+    const color=kind?[cave.mist,parseInt(cave.color.slice(1),16),0xffec95,cave.label]:types[cave.ores[tier]];
+    const seed=index*133+i*15+8;
+    const mesh=kind?createRelic(kind,seed):new T.Mesh(crystalGeometry(seed),crystalMaterial(color));
+    mesh.position.set(x,0,z);mesh.scale.setScalar(s);
+    const hp=Math.ceil(cave.hp*[1,1.38,1.72,1.64][tier]*Math.min(1,s+.11));
+    let sparkles=[];
+    for(let j=0;j<12;j++){
+      let a=rnd()*TAU,r=.85+rnd()*1.12;
+      sparkles.push({x:r*sin(a),z:r*cos(a),y:rnd()*3+1.05,p:rnd()*TAU,f:1.65+rnd()*2.3});
+    }
+    return {mesh,x,z,tier,s,color,kind,seed,sparkles,hp,max:hp,flash:0,respawn:0,growth:1,
+      worth:cave.base*(tier+1),count:kind?315:Math.max(200,Math.round((206+25*tier)*s))};
+  });
+}
+export function animateNodes(nodes,fx,time,dt,px,pz) {
+  for(const n of nodes){
+    const {mesh,x,z,s,color}=n;
+    if(n.respawn>0){
+      n.respawn=Math.max(0,n.respawn-dt);
+      if(n.respawn!==0) continue;
+      n.hp=n.max; n.growth=.01;
+    }
+    if(n.growth<1){
+      if(Math.hypot(x-px,z-pz)<1.9 && n.growth<.12)continue;
+      n.growth=clamp(n.growth+dt*1.4);
+    }
+    mesh.visible=true;
+    const a=n.growth, glow=.92+.08*sin(time*2+x);
+    n.flash=Math.max(0,n.flash-dt*4.6);
+    mesh.scale.set(s*a*(1+n.flash*.065),s*a*(1-.13*n.flash),s*a*(1+n.flash*.065));
+    mesh.rotation.z=.055*n.flash*sin(n.flash*11);
+    if(n.kind&&n.puzzle){
+      const q=n.puzzle;
+      mesh.userData.update({time,dt,ready:q.ready,charge:q.charge,angle:q.angle,phase:q.phase,charged:q.charged,hit:n.flash,hp:n.hp/n.max});
+      fx.shadow.add(x,.026,z,4.49,3.97,0x020317,.96*a);
+      fx.pool.add(x,.037,z,5.9,5.8,q.ready?0x38dca0:color[1],.36*glow*a);
+      fx.glow.add(x,2.13,z,3.6,3.6,q.ready?0x52ffaa:color[1],.19*a);
+      continue;
+    }
+    mesh.material.uniforms.pulse.value=time;
+    mesh.material.uniforms.flash.value=n.flash;
+    mesh.material.uniforms.damage.value=1-n.hp/n.max;
+    fx.shadow.add(x,.026,z,4.55*s,3.68*s,0x03041a,.95*a);
+    fx.pool.add(x,.033,z,8.4*s,7.4*s,color[1],.79*glow*a);
+    fx.glow.add(x,.68*s,z+1.2,5.4*s,3.25*s,color[1],.29*a);
+    fx.glow.add(x,3.04*s,z-.12,6.15*s,6.45*s,color[1],.43*glow*a);
+    for(const v of n.sparkles){
+      const b=Math.pow(Math.max(0,sin(time*v.f+v.p)),8);
+      const w=.09+.26*b;
+      fx.star.add(x+v.x*s,(v.y+.22*sin(time*1.3+v.p))*s,z+v.z*s,w,w*1.18,color[2],a*b);
+    }
+  }
+}
+export function releaseNodes(nodes){
+  const resources=new Set();
+  for(const n of nodes)n.mesh.traverse(m=>{
+    if(m.geometry)resources.add(m.geometry);
+    if(m.material)resources.add(m.material);
+  });
+  for(const res of resources)res.dispose();
+}
+
