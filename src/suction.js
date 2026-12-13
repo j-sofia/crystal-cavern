@@ -1,6 +1,9 @@
 import * as T from 'three';
 import {TAU,sin,cos,clamp} from './graphics.js';
 
+// Extra angular room on each side for gems already travelling to the nozzle.
+const retentionMargin=14*Math.PI/180;
+
 // Reproject the tool lip into the world camera. The central stream meets the
 // reticle at arm's reach, instead of following a line parallel to the lens.
 export function setCone(c,x,z,yaw,range,degrees,active,boosted,pitch=0,eye=1.82,camera,nozzle){
@@ -16,6 +19,7 @@ export function setCone(c,x,z,yaw,range,degrees,active,boosted,pitch=0,eye=1.82,
   c.range=range*(boosted?1.28:1);
   c.half=(degrees+(boosted?16:0))*Math.PI/360;
   c.slope=Math.tan(c.half);
+  c.holdSlope=Math.tan(c.half+retentionMargin);
   c.aperture=0;
   const {origin,axis,right,up}=c;
   origin.set(x,eye,z);
@@ -40,13 +44,13 @@ export function setCone(c,x,z,yaw,range,degrees,active,boosted,pitch=0,eye=1.82,
   return c;
 }
 
-export function inCone(c,x,z,y=1.32){
+export function inCone(c,x,z,y=1.32,holding=false){
   if(!c.active)return false;
   const a=c.axis,dx=x-c.origin.x,dy=y-c.origin.y,dz=z-c.origin.z;
   const along=dx*a.x+dy*a.y+dz*a.z;
   const distance2=dx*dx+dy*dy+dz*dz;
   if(along<0||distance2>c.range*c.range)return false;
-  const radius=c.aperture+along*c.slope;
+  const radius=c.aperture+along*(holding?c.holdSlope:c.slope);
   return distance2-along*along<=radius*radius;
 }
 

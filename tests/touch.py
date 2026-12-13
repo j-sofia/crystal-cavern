@@ -1,4 +1,6 @@
 """Play through the first cache using touch only in an emulated phone viewport."""
+from math import pi
+
 from playwright.sync_api import sync_playwright, expect
 
 from helpers import ROOT, KEY, ready, state, snapshot, collected
@@ -26,9 +28,29 @@ def play(page):
     def tap(selector):
         page.locator(selector).tap()
 
+    def swipe(dx, dy):
+        x, y = center('#cave')
+        x += -50 if dx > 0 else 50
+        touch('Start', (x, y))
+        touch('Move', (x + dx, y + dy))
+        # Rest before lifting to avoid a fling consuming the next button tap.
+        page.wait_for_timeout(180)
+        touch('End')
+
+    def follow_arrow(selector, dy=0):
+        # The quest pointer starts facing right and the shop compass faces up.
+        # Read the visible direction and drag at the default look sensitivity.
+        arrow = page.locator(selector)
+        expect(arrow).to_be_visible()
+        angle = arrow.evaluate("el => parseFloat(el.style.transform.slice(7))")
+        if selector == '#tracker em':
+            angle += pi / 2
+        swipe(angle * min(page.viewport_size.values()) / 2.9, dy)
+
     def check_controls():
+        expect(page.locator('#touchTrack')).to_have_count(0)
         for control in ('#stick', '#touchMine', '#touchVac', '#touchDash', '#touchJump',
-                        '#touchSlide', '#touchTrack', '#questList [data-quest="0"]',
+                        '#touchSlide', '#questList [data-quest="0"]',
                         '#questList [data-quest="1"]', '#questList [data-quest="2"]'):
             pos = center(control)
             assert page.locator(control).evaluate(
@@ -94,13 +116,12 @@ def play(page):
     tap('#questList [data-quest="1"]')
     expect(page.locator('#tracker')).to_contain_text('Rose quartz')
     tap('#questList [data-quest="0"]')
-    tap('#touchTrack')
     expect(page.locator('#tracker')).to_contain_text('Locked cache')
+    follow_arrow('#tracker em', 14)
     expect(aim).to_contain_text('Locked cache')
-    target, (x, y) = center('#touchTrack'), center('#stick')
-    touch('Start', target)
-    touch('Start', target, (x, y))
-    touch('Move', target, (x, y - 68))
+    x, y = center('#stick')
+    touch('Start', (x, y))
+    touch('Move', (x, y - 68))
     page.wait_for_function(r"""() => {
         const label = document.querySelector('#tracker span').textContent;
         return Number(label.match(/(\d+\.\d+)\s*m/)[1]) <= 4;
@@ -127,18 +148,19 @@ def play(page):
     carried = int(page.locator('#gems').text_content())
     touch('Start', vacuum)
     touch('Move', (vacuum[0], vacuum[1] + 64))
-    # The cache is worth four per gem. Keep enough for the 240 coin upgrade.
-    collected(page, carried + max(12, (243 - carried) // 4))
+    # Some one-coin aquamarines can mix with the four-coin cache gems.
+    # Collect a margin above the 240 coin purchase.
+    collected(page, carried + (300 - carried) // 4)
     touch('End')
     assert state(page)['records'][0][0] == 1
     expect(page.locator('#questList [data-quest="0"].complete')).to_be_visible()
     tap('#sell')
     expect(page.locator('#sell.guiding')).to_be_visible()
     assert state(page)['count'] > 0 and state(page)['coins'] == 0
-    touch('Start', target)
-    touch('Start', target, (x, y))
-    touch('Move', target, (x, y - 68))
-    expect(page.locator('#sell.here')).to_be_visible(timeout=15000)
+    follow_arrow('#bearing')
+    touch('Start', (x, y))
+    touch('Move', (x, y - 68))
+    page.wait_for_function("() => !!document.querySelector('#sell.here')")
     touch('End')
     expect(page.locator('#trader:not(.aimed)')).to_be_visible()
     tap('#sell')
@@ -148,11 +170,13 @@ def play(page):
     assert proceeds >= 240
     expect(page.locator('#overlay')).to_be_hidden()
     tap('#sell')
+    expect(page.locator('#toast')).to_have_text('Aim at the shopkeeper for upgrades')
     expect(page.locator('#overlay')).to_be_hidden()
     assert state(page)['coins'] == proceeds
-    print('Journal, tracking, joystick, dash, exclusive tools, shop route and sale passed', flush=True)
+    print('Journal, compass aiming, joystick, dash, exclusive tools, shop route and sale passed', flush=True)
 
-    tap('#touchTrack')
+    # Turn from the floor at the trading spot to the keeper behind the stall.
+    swipe(60, -73)
     expect(page.locator('#trader.aimed')).to_be_visible()
     expect(page.locator('#shopLabel')).to_have_text('Upgrades')
     tap('#sell')
@@ -170,6 +194,7 @@ def play(page):
 
     # Reopen the starting lane and clear the vein before building speed.
     page.set_viewport_size({'width': 844, 'height': 390})
+    page.clock.install()
     page.reload()
     ready(page)
     first = state(page)['smashes']
@@ -177,18 +202,30 @@ def play(page):
     page.wait_for_function('([k, n]) => JSON.parse(localStorage.getItem(k)).smashes > n',
                            arg=[KEY, first])
     touch('End')
+    page.clock.pause_at(page.evaluate('Date.now()') / 1000 + 1)
+    advance = page.clock.run_for
     x, y = center('#stick')
     jump = center('#touchJump')
     tap('#touchSlide')
+    advance(48)
     expect(page.locator('#momentum[data-move=slide]')).to_be_visible()
     touch('Start', (x, y))
     touch('Move', (x, y - 62))
     touch('Start', (x, y - 62), jump)
+    advance(464)
     expect(page.locator('#momentum[data-move=jump]')).to_be_visible()
-    expect(page.locator('#momentum[data-move=hop]')).to_be_visible()
     touch('End')
+    touch('Start', (x, y - 62), jump)
+    advance(160)
+    expect(page.locator('#momentum[data-move=hop]')).to_be_visible()
+    expect(page.locator('#moveState')).to_have_text('Hop ×2')
+    # Holding this second tap through touchdown must not chain a third hop.
+    advance(800)
     expect(page.locator('#momentum')).to_be_hidden()
-    print('Touch slide, joystick bunnyhop and landing passed', flush=True)
+    touch('End')
+    advance(200)
+    expect(page.locator('#momentum')).to_be_hidden()
+    print('Touch slide, two tapped jumps and no repeat on hold passed', flush=True)
 
 
 with sync_playwright() as playwright:

@@ -2,8 +2,8 @@ import {makeScene,makeEffects,clamp,sin,cos,rgb} from './graphics.js';
 import {FirstPerson,SpeedLines,Aim,Sector,eyeHeight,direction,bearing,signed} from './motion.js';
 import {RUN,DASH_TIME,JUMP_SPEED,advance,resetMotion,startDash,queueSlide,queueJump} from './movement.js';
 import {WeakSpots,shiftSpot,QuestMarker} from './weakspots.js';
-import {floorY,constrain,isInside,drapeBillboard,pits,ledges,wallContact,isPit} from './terrain.js';
-import {createWorld,campX,campZ,bounds} from './world.js';
+import {floorY,constrain,isInside,drapeBillboard,pits,ledges,wallContact,isPit,bounds} from './terrain.js';
+import {createWorld,campX,campZ} from './world.js';
 import {buildNodes,animateNodes,releaseNodes} from './crystals.js';
 import {createViewmodel} from './viewmodel.js';
 import {controls} from './input.js';
@@ -11,20 +11,23 @@ import {Guide} from './route.js';
 import {Radar} from './radar.js';
 import {createCamp,keeperPoint} from './camp.js';
 import {GemField} from './gems.js';
-import {Sound} from './sound.js';
+import {Sound,volumes} from './sound.js';
 import {hud,$} from './ui.js';
-import {load,write,tools,defaults,number,reach,power,saleValue} from './progress.js';
+import {restore,saveLibrary,tools,defaults,number,reach,power,saleValue} from './progress.js';
+import {titleScreen,titleCamera} from './title.js';
 import {caves,cleared,canUnlock,routes} from './expedition.js';
 import {initPuzzle,tickPuzzle,dashPuzzle,strikePuzzle,setCone} from './challenges.js';
 
 function start(){
-  const save=load(),audio=new Sound();
-  audio.setMuted(save.muted);
+  const library=saveLibrary(),audio=new Sound();
+  let slot=library.latest(),eraseSlot=-1,atTitle=true,sceneIndex=0;
+  const save=restore(library.slots[slot]?.save);
+  audio.setVolumes(save.volumes);audio.setMuted(save.muted);
   const canvas=$('cave'),view=makeScene(canvas);
   const {camera,renderer,scene}=view,rig=new FirstPerson(camera),fx=makeEffects(scene);
   const hero={x:0,z:0,yaw:0,pitch:0,swing:0};
   const lines=new SpeedLines(scene),aim=new Aim(),radar=new Radar($('radar'));
-  const ground=(x,z)=>floorY(save.cave,x,z);
+  const ground=(x,z)=>floorY(sceneIndex,x,z);
   const guide=new Guide(blocked,bounds),spots=new WeakSpots(scene);
   const marker=new QuestMarker(scene),stall={x:campX,z:campZ+.34,y:4.55};
   const counter={x:campX+.25,z:campZ+2.54,shop:true};
@@ -35,17 +38,18 @@ function start(){
   scene.add(camp.root);
   const trial={active:false,values:[0,0,0],ms:0,record:false};
   const ui=hud(save,command,renderer,trial);
+  const title=titleScreen($('titleScreen'),library,save,command);
   const stat=i=>power(save,i);
   let world,nodes,time=0,shake=0,mode='',moving=false,dirty=false,lost=false,done=false;
   let lastBreak=-100,lastPickup=0,gain=0,gainAge=0,boost=0,winTimer=0,emptySwings=0;
-  let toolSwap=0,shopping=false,marking=false,selected=-1,obstacles=[],resumeLock=false,focus=null;
+  let toolSwap=0,shopping=false,marking=false,selected=-1,obstacles=[],resumeLock=false;
   let entry,falling=0;
   const input=controls(canvas,save,audio,{
-    playing:()=>!mode&&!moving&&!falling,menu:()=>mode,command,dash,focus:faceGoal,bindInput:ui.bindInput,
+    playing:()=>!mode&&!moving&&!falling,menu:()=>mode,command,dash,bindInput:ui.bindInput,
     jump:()=>queueJump(hero),slide:()=>queueSlide(hero),
-    look:(turn,tilt)=>{focus=null;rig.look(hero,turn,tilt);},
+    look:(turn,tilt)=>rig.look(hero,turn,tilt),
     clear:()=>{
-      focus=null;hero.swing=hero.jumpQueue=hero.slideQueue=0;cone.active=false;
+      hero.swing=hero.jumpQueue=hero.slideQueue=0;cone.active=false;
       toolSwap=0;audio.setSlide(0);gems.release();
     }
   });
@@ -53,26 +57,30 @@ function start(){
   const cooldown=()=>1.32/(1+stat(3)/100);
   const clearInput=()=>input.reset();
   function persist(){
-    if(!write(save)&&!lost){
+    // Adjusting settings before the first game must not fill an empty slot.
+    if(atTitle&&!library.slots[slot]?.save)return;
+    if(!library.store(slot,save)&&!lost){
       lost=true;ui.toast('Local saving unavailable in this window',4);
     }
     dirty=false;
   }
-  function loadCave(){
+  function loadCave(index=save.cave){
     clearInput();hideCountdown();
     if(world){
       scene.remove(world.root,...nodes.map(n=>n.mesh));world.dispose();releaseNodes(nodes);
     }
-    nodes=buildNodes(save.cave);
+    sceneIndex=index;
+    nodes=buildNodes(index);
     nodes.forEach(initPuzzle);
-    world=createWorld(save.cave,nodes);
+    world=createWorld(index,nodes);
     obstacles=world.islands.map(([x,z,r])=>[x,z,r*1.31+.22]).concat(world.props);
     scene.add(world.root,...nodes.map(n=>n.mesh));
-    for(const f of Object.values(fx))if(f.floor)drapeBillboard(f,save.cave);
+    for(const f of Object.values(fx))if(f.floor)drapeBillboard(f,index);
     nodes.filter(n=>n.kind).forEach((n,i)=>arcs[i].place(n,3.53,ground));
-    spots.reset();marker.hide();shopping=false;
-    gems.clear(save.cave,ground);audio.setCave(save.cave);
-    scene.fog.color.setRGB(...rgb(caves[save.cave].mist,.48),'srgb');
+    spots.reset();marker.hide();shopping=false;lines.mesh.visible=false;
+    guide.path=[];guide.goal=loose=null;
+    gems.clear(index,ground);audio.setCave(index);
+    scene.fog.color.setRGB(...rgb(caves[index].mist,.48),'srgb');
     resetMotion(hero);
     Object.assign(hero,{x:-1.52,z:1.17,swing:0});
     shake=gain=gainAge=boost=emptySwings=0;lastBreak=-100;marking=false;selected=-1;
@@ -95,7 +103,8 @@ function start(){
   }
   function open(page){
     if(page&&!mode)resumeLock=input.captured();
-    clearInput();mode=page;ui.show(page);
+    clearInput();mode=page;ui.show(page,slot);
+    $('titleScreen').inert=!!page;
     if(page)input.release();
     else{
       canvas.focus({preventScroll:true});
@@ -104,6 +113,57 @@ function start(){
     }
     audio.setPaused(['pause','confirm','bindings'].includes(mode)||document.hidden);
     if(dirty)persist();
+  }
+  function showTitle(page='title'){
+    mode=page;resumeLock=false;
+    ui.show('');$('hud').hidden=$('shade').hidden=true;
+    title.show(page,slot,eraseSlot);
+    audio.setPaused(document.hidden);
+  }
+  function goHome(){
+    persist();atTitle=true;clearInput();input.release();
+    trial.active=false;winTimer=0;
+    $('toast').hidden=true;$('floaters').replaceChildren();
+    loadCave(0);showTitle();preview(0);
+  }
+  function playSlot(i){
+    if(i<0){showTitle('slots');return;}
+    const target=library.slots[i];
+    if(i>=library.slots.length||target?.damaged)return;
+    if(target)Object.assign(save,restore(target.save));
+    else{
+      const fresh=defaults();
+      for(const key of ['muted','volumes','bindings','sensitivity','steady','inverted','fov','radar'])fresh[key]=save[key];
+      Object.assign(save,fresh);
+    }
+    slot=i;atTitle=false;lost=false;
+    $('titleScreen').hidden=true;$('hud').hidden=$('shade').hidden=false;
+    camera.clearViewOffset();
+    audio.setVolumes(save.volumes);audio.setMuted(save.muted);
+    // The title's untouched first cave can be entered directly.
+    if(save.cave!==sceneIndex)loadCave();
+    done=cleared(save);ui.relabel();ui.refresh();
+    open('');persist();audio.play('click');
+    last=performance.now();frame(.001);
+  }
+  function menuCommand(id,n){
+    if(id==='play')return playSlot(n);
+    if(id==='close'){
+      if(mode==='bindings')open('settings');
+      else if(mode!=='title')showTitle(mode==='askErase'?'slots':'title');
+    }else if(id==='settings'||id==='bindings')open(id);
+    else if(id==='slots')showTitle(id);
+    else if(id==='askErase'&&library.slots[n]){
+      eraseSlot=n;showTitle(id);
+    }else if(id==='erase'&&mode==='askErase'){
+      if(!library.erase(eraseSlot)){title.notice('Could not delete the save.');return;}
+      if(eraseSlot===slot||slot<0){
+        slot=library.latest();Object.assign(save,restore(library.slots[slot]?.save));
+        audio.setVolumes(save.volumes);audio.setMuted(save.muted);ui.relabel();ui.refresh();
+      }
+      eraseSlot=-1;showTitle('slots');
+    }else return;
+    audio.play('click');
   }
   function transfer(fn){
     moving=true;clearInput();$('curtain').classList.add('fade');
@@ -134,10 +194,29 @@ function start(){
     if(moving||falling&&!mode&&id!=='pause'&&id!=='audio')return;
     if(id==='bindingsChanged'){persist();ui.relabel();audio.play('click');return;}
     if(id==='fullscreenFailed'){ui.toast('Fullscreen is unavailable in this window');return;}
+    if(id==='volume'){open(id);audio.play('click');return;}
+    if(mode==='volume'){
+      if(id==='close'){open(atTitle?'settings':'pause');audio.play('click');return;}
+      if(id==='defaultVolumes'){
+        save.volumes=volumes();audio.setVolumes(save.volumes);persist();ui.show(mode,slot);audio.play('click');return;
+      }
+      if(id.startsWith('volume-')){
+        const channel=id.slice(7);
+        if(Object.hasOwn(save.volumes,channel)){
+          save.volumes[channel]=n;audio.setVolumes(save.volumes);persist();
+        }
+        return;
+      }
+      if(id.startsWith('sample-')){audio.preview(id.slice(7));return;}
+    }
+    if(atTitle&&!['steady','inverted','radar','sensitivity','fov','audio'].includes(id))return menuCommand(id,n);
+    if(id==='home'&&mode==='pause'){goHome();return;}
     if(id==='close'&&mode==='bindings'){open('pause');audio.play('click');return;}
     if(id==='close'||id===mode){open('');audio.play('click');return;}
     if(id==='audio'){
       save.muted=!save.muted;audio.setMuted(save.muted);persist();ui.refresh();audio.play('click');
+      if(atTitle)title.audioButton();
+      if(mode==='volume')ui.show(mode,slot);
     }else if(['pause','caves','confirm','journal','bindings'].includes(id)){
       audio.play('click');open(id);
       if(id==='pause'&&n===true)resumeLock=true;
@@ -149,19 +228,19 @@ function start(){
         loadCave();marking=true;audio.play('travel');
       });
     }else if(['steady','inverted','radar'].includes(id)){
-      save[id]=!save[id];persist();ui.show(mode);
+      save[id]=!save[id];persist();ui.show(mode,slot);
     }else if(id==='sensitivity'||id==='fov'){
       save[id]=n;persist();
     }else if(id==='selectQuest'&&!mode){
       const off=marking&&questIndex()===n&&!shopping;
-      shopping=false;focus=null;marking=!off;selected=off?-1:n;
+      shopping=false;marking=!off;selected=off?-1:n;
       audio.play('click');
     }else if(id==='track'){
-      shopping=false;selected=-1;focus=null;
+      shopping=false;selected=-1;
       if(mode==='journal'){open('');marking=true;}else marking=!marking;
       audio.play('click');if(!marking)ui.toast('Tracker off',.9);
     }else if(id==='shopRoute'&&!mode&&!atShop()){
-      shopping=!shopping;focus=null;
+      shopping=!shopping;
       ui.toast(shopping?'Follow the lights to the shop':'Shop trail off',1.5);
     }else if(id==='sell'&&!mode&&atShop()){
       const owner=facingKeeper();
@@ -185,7 +264,7 @@ function start(){
       audio.play(locked?'unlock':'travel');
       transfer(()=>{loadCave();ui.toast(locked?caves[n].name+' unlocked!':caves[n].name);});
     }else if(id==='reset'&&mode==='confirm'){
-      trial.active=false;Object.assign(save,defaults(),{bindings:save.bindings});winTimer=0;audio.setMuted(false);persist();open('');
+      trial.active=false;Object.assign(save,defaults(),{bindings:save.bindings,volumes:save.volumes,muted:save.muted});winTimer=0;persist();open('');
       transfer(loadCave);
     }
   }
@@ -243,7 +322,6 @@ function start(){
   // When none remain, the packing quest leads to another mineral deposit.
   let loose=null;
   function objective(){
-    if(focus?.hp&&input.key('focus'))return focus;
     const index=questIndex();
     if(index===2){
       if(!loose||loose.pull||!gems.items.includes(loose)){
@@ -257,28 +335,6 @@ function start(){
       if(loose)return loose;
     }
     return nearest(Infinity,n=>index===0?n.kind:index===1?n.tier===2:!n.kind);
-  }
-  function faceShop(){
-    const nearEdge=blocked(hero.x,hero.z,.22);
-    const target=guide.path.find(p=>distance(p)>(nearEdge?.23:.68))||counter;
-    hero.yaw=bearing(hero,target);
-    hero.pitch=-.48;
-  }
-  function faceGoal(){
-    if(shopping){faceShop();return;}
-    if(atShop()){
-      const p=keeperPoint(camp);
-      focus=null;hero.yaw=bearing(hero,p);
-      hero.pitch=Math.atan2(p.y-eyeHeight(hero),distance(p));
-      return;
-    }
-    marking=true;
-    focus=aim.inRange&&aim.node?.puzzle?.arc?aim.node:objective();
-    if(focus&&!focus.mesh){
-      hero.yaw=bearing(hero,focus);
-      hero.pitch=clamp(Math.atan2(focus.y-eyeHeight(hero),distance(focus)),-1.47,1.47);
-      focus=null;
-    }else if(focus)rig.face(hero,focus);
   }
   function dash(){
     if(hero.cd>0||mode||moving)return;
@@ -299,7 +355,7 @@ function start(){
     get ledges(){return ledges[save.cave];},
     constrain:(x,z)=>constrain(save.cave,x,z),emit(event,value){
     if(event==='wall'){
-      audio.play('jump');
+      audio.play('wall');
       gems.burst(hero.x-hero.kickX*.24,hero.floor+hero.height+.32,hero.z-hero.kickZ*.24,0x78ebff,11,.46);
       return;
     }
@@ -311,12 +367,9 @@ function start(){
   }};
   function move(dt){
     input.update(dt);
-    if(!input.key('focus')||!focus?.hp)focus=null;
     const [right,forward]=input.axes();
-    if(shopping&&input.key('focus'))faceShop();
-    advance(hero,dt,{right,forward,jump:input.jump(),run:RUN*(1+stat(3)/100),focus},terrain);
+    advance(hero,dt,{right,forward,run:RUN*(1+stat(3)/100)},terrain);
     if(hero.dash)gems.burst(hero.x,hero.z,hero.floor+hero.height+.39,0x66dcff,2,.55);
-    if(focus)rig.face(hero,focus);
   }
   function vacuum(dt){
     const held=input.vacuum();
@@ -453,7 +506,6 @@ function start(){
     $('smash').classList.toggle('active',hero.swing>0);
     $('dash').classList.toggle('cool',hero.cd>0);
     $('touchDash').classList.toggle('cool',hero.cd>0);
-    $('touchTrack').classList.toggle('tracking',marking);
     $('dash').style.setProperty('--ready',100*(1-hero.cd/cooldown())+'%');
     $('surge').classList.toggle('powered',boost>0);
     ui.motion(hero);
@@ -513,19 +565,14 @@ function start(){
     lines.update(dt,hero,camera,rig,save.steady);
     audio.setSlide(hero.slide?hero.low:0);
     const x=hero.x,z=hero.z;
-    aim.cast(camera,hero,nodes,obstacles,camp.root.position,ground,terrain.pit);
+    aim.cast(camera,hero,nodes,obstacles,camp.root.position,ground,terrain.pit,save.levels[0]);
     vacuum(dt);
-    let a=0;
-    for(const n of nodes)if(n.kind){
-      const visible=n.hp&&n.growth>.9;
-      if(visible)respond(n,tickPuzzle(n,dt,hero,cone));
-      const q=n.puzzle;
-      arcs[a++].show(visible&&q.arc>0,q.angle,q.arc,time,q.ready?0x62ffad:0xffbd50);
-    }
+    for(const n of nodes)if(n.kind&&n.hp>0&&n.growth>.9)respond(n,tickPuzzle(n,dt,hero,cone));
     spots.update(time,dt,hero,camera,nodes,aim,toolSwap,fx);
     if(!toolSwap){strike(dt);pose(dt,false);}
+    for(const arc of arcs)arc.update(time);
     const old=save.count;
-    gems.update(time,dt,hero,cone,stat(1)-old,pickup,camera,hands.nozzle);
+    gems.update(time,dt,hero,cone,Math.max(0,stat(1)-old),pickup,camera,hands.nozzle);
     if(save.count!==old)ui.count();
     if(dirty){checkGoals();if(time-lastPickup>.18)persist();}
     camp.update(time,hero.x-campX,hero.z-campZ);animateNodes(nodes,fx,time,dt,x,z);world.update(time,x,z,fx,camera.position.y);
@@ -536,19 +583,33 @@ function start(){
     draw();
     if(winTimer>0&&(winTimer-=dt)<=0){open('win');audio.play('win');}
   }
-  let last=performance.now();
+  let last=performance.now(),previewClock=0,lastPreview=0;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  function preview(dt){
+    previewClock+=dt;
+    for(const effect of Object.values(fx))effect.clear();
+    titleCamera(camera,nodes[0],fx,save.steady||reduced.matches?0:previewClock);
+    const {x,y,z}=camera.position;
+    animateNodes(nodes,fx,previewClock,dt,x,z);
+    world.update(previewClock,x,z,fx,y);
+    camp.update(previewClock,x-campX,z-campZ);
+    for(const effect of Object.values(fx))effect.sync();
+    renderer.render(scene,camera);
+  }
   function tick(now){
     if(now<=last){requestAnimationFrame(tick);return;}
     const elapsed=now-last,dt=clamp(elapsed*.001,.0001,.058);last=now;
     if(trial.active&&!moving&&!mode&&!document.hidden)trial.ms+=elapsed;
-    if(!moving&&!mode&&!document.hidden){
+    if(mode==='title'&&!document.hidden&&now-lastPreview>=1000/30){
+      preview(Math.min(.1,(now-lastPreview)/1000));lastPreview=now;
+    }else if(!moving&&!mode&&!document.hidden){
       if(falling)fallFrame(elapsed*.001);
       else frame(dt);
     }
     requestAnimationFrame(tick);
   }
-  addEventListener('resize',()=>{if(mode){pose(0,false);draw();}});
-  loadCave();frame(.01);$('loading').remove();last=performance.now();requestAnimationFrame(tick);
+  addEventListener('resize',()=>{if(atTitle)preview(0);else if(mode){pose(0,false);draw();}});
+  loadCave(0);showTitle();preview(0);$('loading').remove();last=performance.now();requestAnimationFrame(tick);
 }
 try{start();}catch(error){
   $('loading').innerHTML='Crystal Cavern<small>Could not start 3D graphics. Enable hardware acceleration in Edge or Chrome and try again.</small>';

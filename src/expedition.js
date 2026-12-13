@@ -41,14 +41,17 @@ export function canUnlock(save,i){
 
 // Time trials are opt-in speed routes through a cleared cave. Keep the clock
 // separate from the persistent save so it never runs while the game is closed.
+// Gold is paced around the faster end of clean runs in tests/economy.js.
+// Only time affects the result. Any equipment can still earn any medal.
 export const routes=[
-  [2,1,600,40],[2,3,850,55],[2,2,750,65],[2,3,700,65],[3,1,850,65],
-  [3,2,1200,65],[2,2,650,60],[2,3,950,70],[3,1,1000,70],[2,2,1250,90]
+  [2,1,600,10],[2,3,850,19],[2,2,750,15],[2,3,700,14],[3,1,850,20],
+  [3,2,1200,21],[2,2,650,19],[2,3,950,20],[3,1,1000,20],[2,2,1250,32]
 ];
 export function clockText(ms){
-  const tenths=Math.floor(ms/100);
+  const tenths=Math.ceil(ms/100);
   return Math.floor(tenths/600)+':'+String(Math.floor(tenths/10)%60).padStart(2,'0')+'.'+tenths%10;
 }
+export const silverTime=i=>routes[i][3]*1400;
 export function medal(i,ms){
-  return !ms?'':ms<=routes[i][3]*1000?'Gold':ms<=routes[i][3]*1500?'Silver':'Bronze';
+  return !ms?'':ms<=routes[i][3]*1000?'Gold':ms<=silverTime(i)?'Silver':'Bronze';
 }

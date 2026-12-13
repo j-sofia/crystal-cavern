@@ -2,7 +2,7 @@ import {caves} from './expedition.js';
 import {createRelic} from './relics.js';
 import {depositType,depositGeometry} from './deposits.js';
 import {nodeHealth} from './balance.js';
-import {moveSite,floorY} from './terrain.js';
+import {sites,floorY} from './terrain.js';
 export {caves};
 import * as T from 'three';
 import {random, TAU, sin, cos, rgb, attr, clamp} from './graphics.js';
@@ -78,7 +78,7 @@ function crystalMaterial(colors,mist) {
       varying vec3 uvw,f,p,bc,world;
       varying float depth;
       void main(){
-        p=position;uvw=info;f=facet;bc=bary;
+        p=position;uvw=facet.z>2.5?mat3(modelMatrix)*info:info;f=facet;bc=bary;
         world=(modelMatrix*vec4(position,1.)).xyz;
         depth=length((modelViewMatrix*vec4(position,1.)).xyz);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
@@ -91,7 +91,23 @@ function crystalMaterial(colors,mist) {
       uniform vec4 goldSpot;
       void main(){
         vec3 col;
-        if(f.z>1.5){
+        if(f.z>2.5){
+          // Polished domes grade from fiery opalescence to milky nacre.
+          vec3 n=normalize(uvw),v=normalize(cameraPosition-world);
+          vec3 ref=reflect(-v,n);
+          float rim=1.-clamp(dot(n,v),0.,1.);
+          float band=sin(7.*p.y+3.*p.x+sin(4.*p.z+2.*p.y)+1.5*ref.x);
+          float cloud=sin(4.*n.x-5.*n.y+2.*band+ref.z);
+          float k=clamp(.43+.34*n.y+.16*cloud+.13*band,.0,1.);
+          col=mix(dark,mid,.37+.63*k);
+          col=mix(col,light,.08+.39*f.x+.29*k*k+.08*band);
+          col+=.095*cos(vec3(0.,2.,4.)+4.*rim+2.*band+ref.y)*f.x;
+          col=mix(col,mid+.22*light,smoothstep(.48,.84,rim));
+          vec3 sun=normalize(vec3(-.56,.87,.64));
+          float shine=max(0.,dot(ref,sun));
+          col+=light*(.54*pow(shine,9.)+.36*pow(rim,4.))+.86*pow(shine,71.);
+          col+=vec3(.84,.92,1.)*pow(max(.0,dot(ref,normalize(vec3(.53,.74,-.43)))),45.);
+        }else if(f.z>1.5){
           vec3 n=normalize(cross(dFdx(world),dFdy(world)));
           vec3 view=normalize(cameraPosition-world);
           vec3 sun=normalize(vec3(-.57,.88,-.3));
@@ -155,37 +171,31 @@ function crystalMaterial(colors,mist) {
 
 export function buildNodes(index) {
   const cave=caves[index];
-  // Four puzzle sites with room for circling, three rich veins and nine common ones.
+  // [tier, size] in site order. Four puzzles, five rare seams and fifteen ordinary veins.
   const layout=[
-    [2.96,.16,0,1.04],[-4.06,2.95,1,.89],[7.06,-4.77,2,.87],[-9.6,-.5,0,.83],
-    [9.42,4.23,1,.86],[-.23,9.3,0,.91],[-9.75,10.47,2,.96],
-    [14.41,-5.07,3,1],[14.75,1.15,0,.91],[-14.71,-4.53,1,1.05],
-    [-14.6,3.22,3,1.04],[14.1,11.56,2,1.06],[-14.42,12.3,1,.91],
-    [6.24,13,0,1.04],[-5.35,13,3,1],[4.15,5.16,3,1]
+    [0,1.04],[1,.89],[2,.87],[0,.83],[1,.86],[0,.91],[2,.96],[3,1],
+    [0,.91],[1,1.05],[3,1.04],[2,1.06],[1,.91],[0,1.04],[3,1],[3,1],
+    [1,.95],[0,.88],[2,1.06],[0,.98],[1,.92],[2,.99],[0,.86],[1,1.03]
   ];
   const rnd=random(index*137+121);
   if(index>0){
     // Vary the focal points while keeping every relic approachable from both sides.
-    const swap=(a,b)=>{[layout[a][2],layout[b][2]]=[layout[b][2],layout[a][2]];};
+    const swap=(a,b)=>{[layout[a][0],layout[b][0]]=[layout[b][0],layout[a][0]];};
     if(index%2) swap(1,15);
     if(index%3===2) swap(0,15);
     if(index%4===2) swap(6,14);
     if(index%3===0) swap(7,11);
     if(index%2) swap(10,9);
     if(index>=4)swap(4,13);
-    for(let i=0;i<layout.length;i++){
-      const p=layout[i],k=p[2]===3?.29:i===0?.16:.58;
-      p[0]+=(rnd()*2-1)*k; p[1]+=(rnd()*2-1)*k;
-    }
   }
-  return layout.map(([x,z,tier,s],i)=>{
-    [x,z]=moveSite(index,i,x,z);
+  return layout.map(([tier,s],i)=>{
+    const [x,z]=sites[index][i];
     const y=floorY(index,x,z);
     const kind=tier===3?cave.kind:null;
     if(kind)s=1;
     const color=kind?[cave.mist,parseInt(cave.color.slice(1),16),0xffec95,cave.label]:types[cave.ores[tier]];
     const seed=index*133+i*15+8;
-    const form=kind||depositType(index,i,tier);
+    const form=kind||depositType(cave.ores[tier],index);
     const mesh=kind?createRelic(kind,seed):new T.Mesh(
       form==='shard'?crystalGeometry(seed):depositGeometry(form,seed,color,cave.stone),
       crystalMaterial(color,cave.mist));

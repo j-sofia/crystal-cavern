@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {TAU,rgb,sin,cos,random} from './graphics.js';
-import {floorY,pits,ledges} from './terrain.js';
+import {floorY,pits,ledges,terrainGrid} from './terrain.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z);
 
@@ -75,10 +75,11 @@ export function cutFaces(index,b,motions,theme){
   }
   // Layered outcrops follow the exact floor lattice on both sides of a
   // ledge. The strata meet the upper and lower paths without a sloped join.
+  const {step}=terrainGrid;
   for(const [cx,cz,nx,nz,halfWidth] of ledges[index]){
-    const end=Math.round(halfWidth*3),sections=[];
+    const end=Math.round(halfWidth/step),sections=[];
     for(let j=-end;j<=end;j++){
-      const x=cx+j*nz/3,z=cz-j*nx/3;
+      const x=cx+j*nz*step,z=cz-j*nx*step;
       const top=floorY(index,x,z,x+nx,z+nz),foot=floorY(index,x,z,x-nx,z-nz);
       const at=(t,d,dy=0)=>{
         // Recess the rock, keeping the camera clear with its back flush

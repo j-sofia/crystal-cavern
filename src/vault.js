@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {floorY} from './terrain.js';
+import {floorY,mapScale,mapX,mapZ} from './terrain.js';
 import {random, sin, cos, TAU, rgb, clamp} from './graphics.js';
 
 // Non-mineable seams in the high galleries. Keep the colours dimmer and
@@ -23,10 +23,10 @@ export function vault(index,{root,Scenery,theme}){
   // progressively smaller upper rings form a rough dome, seen from below.
   const rim=(a,y,r=1)=>{
     const d=r/Math.pow(sin(a)**6+cos(a)**6,1/6);
-    return point(sin(a)*30.6*d,y,7.4+cos(a)*24.9*d);
+    return point(mapX(sin(a)*30.6*d),y,mapZ(7.4+cos(a)*24.9*d));
   };
   let last;
-  const sections=48;
+  const sections=Math.round(48*mapScale);
   for(const [y,r,jitter] of [[-5,.97,0],[3.6,1.09,1.2],[8.5,1.13,1.9],[12.5,.97,1.6],
     [14.2,.79,1.3],[15.9,.58,1.6],[17.3,.32,1.2],[19,.12,1.1],[19,0,0]]){
     const ring=[];
@@ -45,6 +45,8 @@ export function vault(index,{root,Scenery,theme}){
   // the winding when growing down keeps both sets of outward normals lit.
   function needle(base,dy,r){
     const count=6,spin=span(0,TAU),dx=r*span(-.63,.63),dz=r*span(-.68,.68);
+    // Keep the new ceiling formations clear of wall jumps on high ledges.
+    if(dy<0)dy=Math.max(dy,floorY(index,base.x+dx,base.z+dz)+5.5-base.y);
     const A=[],B=[];
     for(let j=0;j<count;j++){
       const a=spin+Math.sign(dy)*TAU*j/count,w=r*span(.79,1.2);
@@ -62,15 +64,16 @@ export function vault(index,{root,Scenery,theme}){
   }
   // Keep large formations outside the playable area. Small clusters on
   // the underside of the dome break up its silhouette from the edges.
-  for(let i=0;i<73;i++){
-    const a=(i+span(-.34,.34))*TAU/73;
+  const formations=Math.round(73*mapScale);
+  for(let i=0;i<formations;i++){
+    const a=(i+span(-.34,.34))*TAU/formations;
     const base=rim(a,span(14,16.5),span(.84,1.04));
     const length=span(4,9);
     needle(base,-length,span(1.09,2.84));
     needle(base.clone().add(point(span(-1.6,1.6),-.34,span(-1.6,1.6))),-length*.86,span(.42,1.67));
     needle(rim(a,-2,span(.99,1.07)),span(4.1,12.6),span(1.6,3.3));
   }
-  for(let i=0;i<75;i++){
+  for(let i=0;i<75*mapScale**2;i++){
     const k=span(.12,.83);
     const base=rim(rng()*TAU,20-5.6*k,k);
     needle(base,-span(3.6,8.2),span(.58,2.87));
@@ -113,15 +116,16 @@ export function vault(index,{root,Scenery,theme}){
       motes.push([p.x+r*sin(a),p.y+scale*span(-.49,.56),p.z+r*cos(a),col,span(0,TAU)]);
     }
   }
-  for(let i=0;i<29;i++){
-    const a=(i+span(-.36,.31))*TAU/29,scale=span(1.3,3.32);
+  const clusters=Math.round(29*mapScale);
+  for(let i=0;i<clusters;i++){
+    const a=(i+span(-.36,.31))*TAU/clusters,scale=span(1.3,3.32);
     const base=rim(a,span(8.6,10.72),span(.84,.96));
     base.y+=Math.max(0,floorY(index,base.x,base.z)*.72);
     needle(base.clone().addScaledVector(up,5),-6.1,scale*.88);
     const dir=point(-sin(a)*.43,-1,-cos(a)*.43).normalize();
     bloom(base,dir,scale,palette[i%3]);
   }
-  for(let i=0;i<13;i++){
+  for(let i=0;i<13*mapScale**2;i++){
     const a=i*2.4,r=span(.23,.69);
     const base=rim(a,15.1-4.4*r,r);
     needle(base.clone().addScaledVector(up,4.75),-5.42,span(1.53,2.91));
@@ -174,9 +178,9 @@ export function vault(index,{root,Scenery,theme}){
   }
   if([0,1,6,8].includes(index)){
     for(const sign of [-1,1]){
-      cable(point(12.9*sign,8.82,-10.7),point(18.4*sign,8.51,20.94),2.32,sign>0?12:10);
-      cable(point(21*sign,8.2,16.1),point(.83+sign*.14,7.67,20.27),1.68);
-      cable(point(18*sign,8.16,-6.15),point(.65+sign*.14,6.74,-9.45),1.4);
+      cable(point(mapX(12.9*sign),8.82,mapZ(-10.7)),point(mapX(18.4*sign),8.51,mapZ(20.94)),2.32,sign>0?12:10);
+      cable(point(mapX(21*sign),8.2,mapZ(16.1)),point(.83+sign*.14,7.67,mapZ(20.27)),1.68);
+      cable(point(mapX(18*sign),8.16,mapZ(-6.15)),point(.65+sign*.14,6.74,-9.45),1.4);
     }
   }
 

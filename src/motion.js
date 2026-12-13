@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {sin,cos,clamp,rgb} from './graphics.js';
 
-export const EYE=1.82, PICK_RANGE=4.9;
+export const EYE=1.82;
+export const pickReach=level=>(49+level)/10;
 export const eyeHeight=h=>EYE+(h.floor||0)+(h.height||0)-.76*(h.low||0);
 export const signed=a=>Math.atan2(sin(a),cos(a));
 export const bearing=(h,n)=>Math.atan2(n.x-h.x,n.z-h.z);
@@ -61,7 +62,7 @@ export class Aim{
     this.point=new T.Vector3();
     this.hits=[];
   }
-  cast(cam,hero,nodes,obstacles,camp,ground=()=>0,pit){
+  cast(cam,hero,nodes,obstacles,camp,ground=()=>0,pit,pickLevel=0){
     const {ray,hits}=this;
     ray.setFromCamera(this.center,cam);
     const dx=sin(hero.yaw),dz=cos(hero.yaw);
@@ -105,7 +106,8 @@ export class Aim{
     }
     this.node=n;
     this.distance=n?Math.hypot(n.x-hero.x,n.z-hero.z):Infinity;
-    this.inRange=this.distance<=PICK_RANGE;
+    this.reach=pickReach(pickLevel);
+    this.inRange=this.distance<=this.reach;
     if(n)ray.ray.at(Math.max(.32,limit/flat-.06),this.point);
     return n;
   }
@@ -140,16 +142,21 @@ export class Sector{
   }
   place(n,r,ground){
     const mesh=this.mesh,geo=mesh.geometry;
+    this.node=n;
+    mesh.visible=false;
     mesh.position.set(n.x,.077,n.z);mesh.scale.set(r,1,r);
     const p=geo.attributes.position;
     for(let i=0;i<p.count;i++)p.setY(i,ground(n.x+r*p.getX(i),n.z+r*p.getZ(i)));
     p.needsUpdate=true;geo.computeBoundingSphere();
   }
-  show(on,yaw,half,t,color){
-    const mesh=this.mesh;
-    mesh.visible=on;if(!on)return;
+  update(t){
+    const {mesh,node}=this,q=node.puzzle;
+    // Three.js skips a mesh only when visible is strictly false.
+    mesh.visible=node.hp>0&&node.growth>.9&&q.arc>0;
+    if(!mesh.visible)return;
     const u=mesh.material.uniforms;
-    u.angle.value=yaw;u.halfArc.value=half;u.clock.value=t;u.tint.value=rgb(color);
+    u.angle.value=q.angle;u.halfArc.value=q.arc;u.clock.value=t;
+    u.tint.value=rgb(q.ready?0x62ffad:0xffbd50);
   }
 }
 

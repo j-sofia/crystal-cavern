@@ -3,11 +3,11 @@ import {touchControls} from './touch.js';
 
 // The canvas owns relative mouse input only during play. Menu clicks never
 // start a swing, and a browser-initiated unlock (Esc) always pauses the clock.
-export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash,jump,slide,clear,bindInput}){
+export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,slide,clear,bindInput}){
   // Keep each physical input independent, even when both slots are held.
   const keys=new Set();
   let once=false,locked=false,pending=false,wantLock=false;
-  let ignoreEscapeUntil=0,drag=false;
+  let ignoreEscapeUntil=0,closingWithEscape=false,deferredCapture=false;
   const touch=touchControls(canvas,save,{
     release,look,press(id){
       if(!playing())return;
@@ -15,11 +15,9 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
       if(id==='touchDash')dash();
       if(id==='touchJump')jump();
       if(id==='touchSlide')slide();
-      if(id==='touchTrack')focus();
     }
   });
   function key(action){
-    if(action==='focus'&&touch.has('touchTrack'))return true;
     return save.bindings[action].some(code=>code&&(keys.has(code)||
       (code==='Shift'||code==='Control'||code==='Alt')&&(keys.has(code+'Left')||keys.has(code+'Right'))));
   }
@@ -31,22 +29,21 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
   }
   function failed(){
     pending=false;
-    if(!locked&&wantLock){
-      wantLock=false;drag=true;
-      document.body.classList.add('drag');
-    }
+    if(!locked)wantLock=false;
   }
   function capture(){
     // Resume can restore captured look during the countdown. Movement and
     // tool events remain gated by playing() until the player is back.
-    if(pending||locked||menu())return;
+    // On Escape the browser may cancel pointer lock after keydown. Wait for
+    // release so a menu dismissal cannot also trigger an unlock and pause.
+    if(closingWithEscape){deferredCapture=true;return;}
+    if(pending||locked||menu()||!canvas.requestPointerLock)return;
     wantLock=true;
-    if(!canvas.requestPointerLock){failed();return;}
     pending=true;
     try{canvas.requestPointerLock()?.catch(failed);}catch{failed();}
   }
   function release(){
-    wantLock=false;
+    deferredCapture=wantLock=false;
     if(document.pointerLockElement===canvas)document.exitPointerLock();
   }
   document.addEventListener('pointerlockerror',failed);
@@ -56,8 +53,6 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     pending=false;
     document.body.classList.toggle('locked',locked);
     if(locked){
-      document.body.classList.remove('drag');
-      drag=false;
       if(!wantLock||menu())release();
     }else if(was&&wantLock){
       wantLock=false;
@@ -67,7 +62,7 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     }
   });
   document.addEventListener('mousemove',e=>{
-    if(!playing()||(!locked&&!(drag&&e.buttons)))return;
+    if(!playing()||!locked)return;
     const k=.0025*save.sensitivity/100;
     look(-e.movementX*k,e.movementY*k*(save.inverted?1:-1));
   });
@@ -89,7 +84,7 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     if(!playing())return;
     // Browsers require a user gesture. Keyboard-only starts capture on
     // the first gameplay key just as a click in the cave does.
-    if(!locked&&!pending&&!drag&&!code.startsWith('Mouse'))capture();
+    if(!code.startsWith('Mouse'))capture();
     // A second key for a held action keeps it down without a second impulse.
     const held=key(action);
     keys.add(code);
@@ -97,7 +92,6 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     if(action==='dash')dash();
     if(action==='jump')jump();
     if(action==='slide')slide();
-    if(action==='focus')focus();
     if(action==='mine')once=true;
   }
   addEventListener('keydown',e=>{
@@ -108,7 +102,10 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
       return;
     }
     if(code==='Escape'){
-      if(!e.repeat&&performance.now()>=ignoreEscapeUntil)command(menu()?'close':'pause');
+      e.preventDefault();
+      if(e.repeat||performance.now()<ignoreEscapeUntil)return;
+      closingWithEscape=!!menu();
+      command(closingWithEscape?'close':'pause');
       return;
     }
     if((e.ctrlKey&&!actionFor(save.bindings,'Control'))||(e.altKey&&!actionFor(save.bindings,'Alt')))return;
@@ -120,14 +117,20 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     if(menu()&&(code==='Tab'||code==='Enter'||code==='Space'||code.startsWith('Arrow')))return;
     press(code,action);
   });
-  addEventListener('keyup',e=>keys.delete(e.code));
+  addEventListener('keyup',e=>{
+    keys.delete(e.code);
+    if(e.code!=='Escape')return;
+    closingWithEscape=false;
+    if(deferredCapture){deferredCapture=false;capture();}
+  });
+  addEventListener('blur',()=>{closingWithEscape=deferredCapture=false;});
   addEventListener('contextmenu',e=>e.preventDefault());
   addEventListener('pointerdown',()=>audio.unlock(),true);
   canvas.addEventListener('pointerdown',e=>{
     if(e.pointerType!=='mouse'||!playing())return;
     canvas.focus({preventScroll:true});
     const action=actionFor(save.bindings,'Mouse'+e.button);
-    if(!locked&&!drag&&!['pause','fullscreen'].includes(action)&&!shortcuts.includes(action))capture();
+    if(!['pause','fullscreen'].includes(action)&&!shortcuts.includes(action))capture();
   });
   // Mouse events, unlike pointerdown/up, also fire for simultaneous buttons.
   // Consume both edges of side clicks so they don't navigate browser history.
@@ -162,7 +165,6 @@ export function controls(canvas,save,audio,{playing,menu,command,look,focus,dash
     captured:()=>locked||pending&&wantLock,
     mine:()=>touch.has('touchMine')||key('mine')||once,
     vacuum:()=>touch.has('touchVac')||key('vacuum'),
-    jump:()=>key('jump')||touch.has('touchJump'),
     takePress(){const down=once;once=false;return down;},
     axes:()=>touch.has('stick')?touch.axes():[+key('right')-key('left'),+key('forward')-key('back')],
     update(dt){

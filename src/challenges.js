@@ -6,7 +6,7 @@ import {clamp,sin,cos,TAU} from './graphics.js';
 // A completed interaction either exposes the ore for normal mining or removes one armor layer.
 export function initPuzzle(n){
   if(!n.kind)return;
-  const patterns=[['Pick','Dash','Suction'],['Dash','Suction','Pick'],['Suction','Dash','Pick'],['Dash','Pick','Suction']];
+  const patterns=[['Pick','Dash','Vacuum'],['Dash','Vacuum','Pick'],['Vacuum','Dash','Pick'],['Dash','Pick','Vacuum']];
   n.puzzle={
     phase:0,ready:false,charge:0,angle:n.seed%TAU,cycle:(n.seed*.53)%3.2,
     exposed:0,blocked:0,layers:0,step:0,pattern:patterns[(n.seed+n.x|0)&3],
@@ -83,9 +83,9 @@ export function tickPuzzle(n,dt,hero,cone){
     case 'totem':
       if(!suction)q.latched=false;
       if(!q.ready&&close&&suction&&!q.latched){
-        q.latched=true;event=advanceTotem(q,'Suction');
+        q.latched=true;event=advanceTotem(q,'Vacuum');
       }
-      q.hint=q.ready?'Unsealed · Smash':q.pattern.map((s,i)=>i<q.step?'✓':i===q.step?'['+s+']':s).join('  ');
+      q.hint=q.ready?'Unsealed · Smash':q.pattern.join(', ');
       break;
     case 'heart':
       if(q.phase===1){

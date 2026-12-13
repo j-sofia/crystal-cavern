@@ -8,7 +8,7 @@ export function keyEditor(save,command){
   const box=()=>document.getElementById('keyeditor');
   const btn=(act,text,cls='subtle')=>'<button class="action '+cls+'" data-edit="'+act+'">'+text+'</button>';
   const slotLabel=['Primary','Secondary'];
-  const actions={mine:'pick',vacuum:'vac',jump:'jump',slide:'slide',dash:'dash',focus:'target',track:'crystal'};
+  const actions={mine:'pick',vacuum:'vac',jump:'jump',slide:'slide',dash:'dash',track:'crystal'};
   function slots(){
     const nav=sections.map(([label,image],i)=>'<button data-tab="'+i+'" aria-pressed="'+(tab===i)+'">'+icon(image)+label+'</button>').join('');
     const rows=sections[tab][2].map(([id,name])=>{

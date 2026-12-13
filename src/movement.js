@@ -1,8 +1,9 @@
 import {sin,cos,clamp} from './graphics.js';
-import {direction,bearing} from './motion.js';
+import {direction} from './motion.js';
 
 export const RUN=5.17, DASH_TIME=.19, JUMP_SPEED=8.25, FALL_DEPTH=5;
 const GRAVITY=30, DASH_SPEED=22, SLIDE_TIME=.69, GRACE=.095;
+const BRAKE_DOT=-.78;
 
 export function resetMotion(h){
   Object.assign(h,{vx:0,vz:0,vy:0,height:0,floor:0,coyote:0,fallen:false,speed:0,run:RUN,air:false,
@@ -42,7 +43,7 @@ function scaleSpeed(h,current,target){
 // the velocity vector. A direct counter-input brakes before reversing course.
 function steer(h,dt,x,z,power,speed,cap){
   const dot=(x*h.vx+z*h.vz)/speed;
-  if(dot<-.78){
+  if(dot<BRAKE_DOT){
     scaleSpeed(h,speed,Math.max(0,speed-29*power*dt));
     return;
   }
@@ -52,8 +53,8 @@ function steer(h,dt,x,z,power,speed,cap){
   const prevX=h.vx;
   h.vx=cos(a)*prevX+sin(a)*h.vz;
   h.vz=cos(a)*h.vz-sin(a)*prevX;
-  // A controlled air strafe adds a little energy. Spinning the camera alone
-  // never accelerates the miner, and every route shares the same speed cap.
+  // A controlled air strafe adds a little energy up to the regular hop cap.
+  // Extra speed from descending a hill can be carried, but not multiplied.
   if(!h.slide&&dot>-.1&&dot<.96&&speed<cap)
     scaleSpeed(h,speed,Math.min(cap,speed+2.8*power*dt));
 }
@@ -71,7 +72,7 @@ function launch(h,x,z,power,cap,emit){
     if(speed>0){
       const kick=h.slide?1.1:chained?1.38:.48;
       const bonus=power||h.slide?kick:0;
-      scaleSpeed(h,speed,Math.min(speed+bonus,cap));
+      if(speed<cap)scaleSpeed(h,speed,Math.min(speed+bonus,cap));
     }
   }
   // A jump takes long enough to prepare the next slide. It can be queued
@@ -83,7 +84,7 @@ function launch(h,x,z,power,cap,emit){
 
 function skid(h,x,z,power,cap,emit){
   const speed=Math.hypot(h.vx,h.vz);
-  const boost=Math.min(cap,Math.max(h.run+3.95,speed+1.18));
+  const boost=speed>=cap?speed:Math.min(cap,Math.max(h.run+3.95,speed+1.18));
   if(speed>h.run*.45){
     scaleSpeed(h,speed,boost);
   }else{
@@ -94,20 +95,8 @@ function skid(h,x,z,power,cap,emit){
   emit('slide');
 }
 
-function ground(h,dt,x,z,power,focus,right){
-  if(focus){
-    // Follow an exact chord of the circle so sustained strafing around a
-    // relic cannot drift out of pick range. Release the lock to keep moving.
-    const r=Math.max(.01,Math.hypot(focus.x-h.x,focus.z-h.z));
-    const a=bearing(h,focus);
-    const v=h.vz*sin(a)-h.vx*cos(a);
-    const next=v+clamp(right*h.run-v,-dt*56,dt*56);
-    const arc=next*dt/r;
-    const speed=2*r*sin(arc*.5)/dt;
-    h.vx=-speed*cos(a+arc*.5);h.vz=speed*sin(a+arc*.5);
-    return;
-  }
-  // Brief traction grace makes manual hops as viable as holding jump.
+function ground(h,dt,x,z,power){
+  // A tap just after touchdown still carries the previous hop's momentum.
   const speed=Math.hypot(h.vx,h.vz);
   if(h.grace>0&&speed>h.run*.6&&(power===0||h.vx*x+h.vz*z>=0)){
     if(power)steer(h,dt,x,z,power,speed,speed);
@@ -226,17 +215,21 @@ function displace(h,dt,{collision,bounds,emit,constrain,groundY,pit,wall,ledges}
     if(!h.air&&h.floor-next>.18){
       h.air=true;h.coyote=.075;h.slide=0;
     }
-    // A jump follows a world-space parabola even over a rising ramp.
-    if(h.air)h.height+=h.floor-next;
+    const rise=next-h.floor;
+    if(h.air){
+      // On a steep ramp the ground can rise faster than takeoff velocity.
+      // Carry enough of the incline through the ascent to keep a real arc.
+      // A ledge still costs its full height, as does a ramp on the way down.
+      h.height-=h.vy>0&&rise<=.18?Math.min(rise,JUMP_SPEED*.5*dt):rise;
+    }
     h.floor=next;
   }
 }
 
-export function advance(h,dt,{right,forward,jump,run,focus},world){
+export function advance(h,dt,{right,forward,run},world){
   const {emit}=world;
   const raw=Math.hypot(right,forward),power=Math.min(1,raw);
   const [x,z]=direction(h.yaw,right/(raw||1),forward/(raw||1));
-  const orbit=focus&&right&&Math.abs(forward)<.24?focus:null;
   const cap=run+6.65;
   h.run=run;
   const startX=h.x,startZ=h.z;
@@ -252,11 +245,9 @@ export function advance(h,dt,{right,forward,jump,run,focus},world){
     h.kickLock=Math.max(0,h.kickLock-tick);
     if(!h.air||h.coyote>0){
       if(!h.air&&!h.dash&&!h.slide&&h.slideQueue>0&&!h.slideCD)skid(h,x,z,power,cap,emit);
-      // A queued landing slide gets a moment to settle under a held jump.
-      // A fresh jump press always wins, including during a slide.
-      if(h.jumpQueue>0||jump&&(!h.slide||h.slide<SLIDE_TIME-.12))launch(h,x,z,power,cap,emit);
+      // Only a fresh press can launch. A buffered tap is consumed once.
+      if(h.jumpQueue>0)launch(h,x,z,power,cap,emit);
     }else if(h.jumpQueue>0&&h.wallTime>0){
-      // Only a fresh jump press can kick. Holding jump still bunnyhops.
       wallJump(h,cap,emit);
     }
     h.jumpQueue=Math.max(0,h.jumpQueue-tick);
@@ -266,16 +257,17 @@ export function advance(h,dt,{right,forward,jump,run,focus},world){
     if(!h.dash){
       const speed=Math.hypot(h.vx,h.vz);
       if(h.slide){
-        scaleSpeed(h,speed,Math.max(0,speed-7.6*tick));
-        if(power&&speed>1)steer(h,tick,x,z,power,speed,cap);
-        h.slide=Math.max(0,h.slide-tick);
+        const coasting=Math.max(0,speed-7.6*tick);
+        scaleSpeed(h,speed,coasting);
+        if(power&&coasting>1)steer(h,tick,x,z,power,coasting,cap);
       }else if(h.air){
         if(power&&!h.kickLock){
           if(speed<run*power)accelerate(h,x*run*power,z*run*power,tick*21);
           else steer(h,tick,x,z,power,speed,cap);
         }
-      }else ground(h,tick,x,z,power,orbit,right);
+      }else ground(h,tick,x,z,power);
     }
+    const oldX=h.x,oldZ=h.z,oldFloor=h.floor;
     const overPit=displace(h,h.dash?Math.min(tick,h.dash):tick,world);
     if(overPit&&!h.air){h.air=true;h.coyote=.075;h.slide=0;}
     h.speed=Math.hypot(h.vx,h.vz);
@@ -286,7 +278,18 @@ export function advance(h,dt,{right,forward,jump,run,focus},world){
         scaleSpeed(h,h.speed,Math.min(h.speed,run+5.2));
       }
     }
-    if(h.slide&&h.speed<run*.43)h.slide=0;
+    if(h.slide){
+      h.slide=h.speed<run*.43?0:Math.max(0,h.slide-tick);
+      // Measure descent along actual motion. Crossing a contour, braking,
+      // hitting a wall or leaving the lip of a cliff earns no boost.
+      const braking=power&&h.vx*x+h.vz*z<BRAKE_DOT*h.speed;
+      if(h.slide&&!braking&&oldFloor>h.floor){
+        const travel=Math.hypot(h.x-oldX,h.z-oldZ);
+        const grade=Math.min(.4,(oldFloor-h.floor)/Math.max(.001,travel));
+        scaleSpeed(h,h.speed,Math.min(run+13.5,h.speed+115*grade*tick));
+        if(grade>.08)h.slide=Math.max(h.slide,.26);
+      }
+    }
     if(h.air){
       h.height+=h.vy*tick-GRAVITY*tick*tick*.5;
       h.vy-=GRAVITY*tick;
@@ -296,7 +299,7 @@ export function advance(h,dt,{right,forward,jump,run,focus},world){
       if(!overPit&&h.height<=0){
         h.coyote=h.wallTime=h.kickLock=h.kickX=h.kickZ=0;
         h.rebounding=false;
-        h.land=(jump||h.jumpQueue>0) ? .45 : 1;
+        h.land=h.jumpQueue>0 ? .45 : 1;
         h.height=h.vy=0;h.air=false;h.grace=GRACE;
         emit('land',h.land);
       }

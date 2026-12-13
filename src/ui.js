@@ -1,9 +1,10 @@
+import {volumeLabels} from './sound.js';
 import {keyEditor} from './keyeditor.js';
 import {icon} from './icons.js';
 import {label,both,primary,keyName} from './bindings.js';
 import {tools,number,saleValue,reach} from './progress.js';
-import {caves,cleared,canUnlock,caveNo,goals,clockText,medal,routes} from './expedition.js';
-import {signed,bearing} from './motion.js';
+import {caves,cleared,canUnlock,caveNo,goals,clockText,medal,routes,silverTime} from './expedition.js';
+import {signed,bearing,pickReach} from './motion.js';
 import {portrait} from './portrait.js';
 export const $=id=>document.getElementById(id);
 
@@ -24,7 +25,7 @@ export function hud(save,command,renderer,trial){
   };
   function relabel(){
     const shortcut=(id,name)=>name+(primary(save.bindings,id)?' ['+both(save.bindings,id)+']':'');
-    for(const [id,action,name] of [['guide','journal','Field guide'],['quest','journal','Cave journal'],['audio','audio','Toggle sound'],['caves','caves','Cave map'],['tracker','focus','Face goal'],['sell','sell','Shop'],['trader','sell','Trade'],['lift','caves','Choose a cave']]){
+    for(const [id,action,name] of [['guide','journal','Field guide'],['quest','journal','Cave journal'],['audio','audio','Toggle sound'],['caves','caves','Cave map'],['tracker','track','Stop tracking'],['sell','sell','Shop'],['trader','sell','Trade'],['lift','caves','Choose a cave']]){
       const el=$(id),key=el.querySelector('kbd');
       el.title=shortcut(action,name);
       if(key){key.textContent=short(action);key.hidden=!primary(save.bindings,action);}
@@ -66,6 +67,10 @@ export function hud(save,command,renderer,trial){
     if(!dataset.setting)return;
     nextElementSibling.textContent=value+dataset.unit;
     command(dataset.setting,+value);
+  };
+  modal.onchange=e=>{
+    const key=e.target.dataset.setting;
+    if(key?.startsWith('volume-'))command('sample-'+key.slice(7));
   };
   overlay.onclick=e=>{if(e.target===overlay)command('close');};
   let toastTimer=0;
@@ -117,7 +122,7 @@ export function hud(save,command,renderer,trial){
   function count(){
     const cap=tools[1].power[save.levels[1]];
     $('gems').textContent=number(save.count);
-    $('fill').style.width=(100*save.count/cap)+'%';
+    $('fill').style.width=Math.min(100,100*save.count/cap)+'%';
     $('pack').title=number(saleValue(save))+' coins at the trading stall';
     $('pack').classList.toggle('full',save.count>=cap);
 
@@ -225,7 +230,22 @@ export function hud(save,command,renderer,trial){
         const right=signed(q.angle-bearing(n,hero))>0;
         hint=right?hint+'  → '+control('right',''):control('left','')+' ←  '+hint;
       }
-      if(clue.firstElementChild.textContent!==hint)clue.firstElementChild.textContent=hint;
+      const text=clue.firstElementChild;
+      if(n.kind==='totem'&&!q.ready){
+        if(text.textContent!==hint||text.children.length!==3){
+          text.replaceChildren();
+          q.pattern.forEach((action,i)=>{
+            const step=document.createElement('span');
+            step.textContent=action;
+            if(i)text.append(', ');
+            text.append(step);
+          });
+        }
+        for(let i=0;i<3;i++){
+          const state=i===q.step?'current':i<q.step?'complete':'';
+          if(text.children[i].className!==state)text.children[i].className=state;
+        }
+      }else if(text.textContent!==hint)text.textContent=hint;
       clue.className=q.blocked>0?'blocked':q.ready||q.charged?'ok':'';
       clue.classList.toggle('clam',n.kind==='clam');
       clue.lastElementChild.hidden=!q.timed;
@@ -240,7 +260,7 @@ export function hud(save,command,renderer,trial){
   }
   const button=(act,str,cls='gold',n=0,disabled=false)=>'<button data-act="'+act+'" data-n="'+n+'" class="action '+cls+'" '+(disabled?'disabled':'')+'>'+str+'</button>';
   const picture=c=>'<img class="relic" alt="'+c.label+'" src="'+portrait(renderer,c.kind)+'">';
-  function show(page){
+  function show(page,slot){
     overlay.hidden=!page;$('hud').inert=!!page;
     if(!page){modal.innerHTML='';return;}
     const previous=modal.dataset.view===page?modal.scrollTop:0;
@@ -249,13 +269,14 @@ export function hud(save,command,renderer,trial){
     const c=caves[save.cave];
     const cash='<div class="balance">'+icon('coin')+number(save.coins)+'</div>';
     const stats='<div class="stats">'+[['Smashed',save.smashes],['Gems collected',save.gems],['Coins earned',save.earned]].map(([label,n])=>'<div><em>'+number(n)+'</em>'+label+'</div>').join('')+'</div>';
+    const slider=(id,label,min,max,unit,value=save[id])=>'<label>'+label+'<input aria-label="'+label+'" type="range" min="'+min+'" max="'+max+'" value="'+value+'" data-setting="'+id+'" data-unit="'+unit+'"><output>'+value+unit+'</output></label>';
     if(page==='upgrades'){
       clearTimeout(toastTimer);$('toast').hidden=true;
       title='Upgrades';body=cash;
       body+='<div class="loadout">';
       tools.forEach((item,i)=>{
         const level=save.levels[i],cost=item.cost[level];
-        const info=k=>i===2?item.power[k]+'° / '+reach(k)+' m':number(item.power[k])+(item.unit||'');
+        const info=k=>i===0?number(item.power[k])+' / '+pickReach(k).toFixed(1)+' m':i===2?item.power[k]+'° / '+reach(k)+' m':number(item.power[k])+(item.unit||'');
         const next=cost?' <b>→ '+info(level+1)+'</b>':'';
         const buy=button('buy',cost?icon('coin')+compact(cost):'Maxed','gold',i,!cost||cost>save.coins);
         body+='<article class="row gear">'+icon(item.icon)+'<div class="description"><div class="tier">Level '+(level+1)+' / '+item.power.length+'</div><h3>'+item.name+'</h3></div>'+
@@ -284,11 +305,12 @@ export function hud(save,command,renderer,trial){
       if(cleared(save)){
         const [relics,rare,gems,seconds]=routes[save.cave],best=save.bests[save.cave];
         const bestText=best?medal(save.cave,best)+' · '+clockText(best):'No time yet';
+        const targets='<small>Gold '+clockText(seconds*1000)+' &nbsp;·&nbsp; Silver '+clockText(silverTime(save.cave))+'</small>';
         if(trial.active){
-          body+='<p class="explain"><b>'+clockText(trial.ms)+'</b> &nbsp;·&nbsp; Gold in '+seconds+' s &nbsp;·&nbsp; Best '+bestText+'</p>';
+          body+='<p class="explain"><b>'+clockText(trial.ms)+'</b> &nbsp;·&nbsp; Best '+bestText+'</p>'+targets;
           body+=button('close','Resume trial','blue wide')+button('trial','End trial','subtle wide');
         }else{
-          body+='<p class="explain"><b>Time trial</b> &nbsp;·&nbsp; Gold in '+seconds+' s &nbsp;·&nbsp; '+bestText+'</p>'+
+          body+='<p class="explain"><b>Time trial</b> &nbsp;·&nbsp; '+bestText+'</p>'+targets+'<br>'+
             '<small>'+relics+' relics &nbsp;·&nbsp; '+rare+' rare veins &nbsp;·&nbsp; '+number(gems)+' gems</small>';
           body+=button('trial','Start time trial','gold wide')+'<p class="tip">Refreshes the cave. Vacuum any loose gems first.</p>';
         }
@@ -296,31 +318,40 @@ export function hud(save,command,renderer,trial){
         body+='<p class="explain">'+hint+'</p>';
         body+=button('track','Track a target'+control('track','','  ·  '),'blue wide');
       }
+    }else if(page==='volume'){
+      title='Volume';desc='Sound settings';
+      body='<div class="settings mixer">'+Object.entries(volumeLabels).map(([id,name])=>
+        slider('volume-'+id,name,0,100,'%',save.volumes[id])).join('')+'</div>'+
+        '<div class="pauseActions">'+button('audio',save.muted?'Unmute all':'Mute all','subtle')+button('defaultVolumes','Defaults','subtle')+'</div>'+
+        button('close','Done','blue wide');
     }else if(page==='bindings'){
       title='Key bindings';desc='Controls';body=editor.view();
-    }else if(page==='pause'){
-      title='Game paused';body=stats;
-      const slider=(id,label,min,max,unit)=>'<label>'+label+'<input aria-label="'+label+'" type="range" min="'+min+'" max="'+max+'" value="'+save[id]+'" data-setting="'+id+'" data-unit="'+unit+'"><output>'+save[id]+unit+'</output></label>';
-      body+=button('bindings','Key bindings','gold wide');
+    }else if(page==='pause'||page==='settings'){
+      const paused=page==='pause';
+      desc=slot>=0?'Save slot '+(slot+1):'Crystal Cavern';
+      title=paused?'Game paused':'Settings';
+      if(paused)body=stats+'<div class="pauseActions">'+button('close','Resume','blue')+button('home','Main menu','subtle')+'</div>'+
+        '<p class="tip">'+(trial.active?'Returning to the menu ends this trial. ':'')+'Your progress and packed gems save automatically. Loose gems stay behind.</p>';
+      body+='<div class="pauseActions">'+button('bindings','Key bindings','gold')+button('volume','Volume','blue')+'</div>';
       if(touch()){
         body+='<p>Drag the stick to walk and swipe the cave to look around. Hold the vacuum and aim down to pull gems all the way in. Release to switch back to your pick. Tap Shop for a route.</p>'+
           '<div class="moves">'+icon('slide')+'Slide'+icon('jump')+'Jump'+icon('dash')+'Dash</div>'+
-          '<p>Tap slide as you move, then hold jump to bunnyhop. Drag the jump button to steer. Tap jump again near a wall to kick off it.</p>'+
-          '<p>Tap the target to face a goal, or hold it while moving sideways to circle a relic. Tap the gold tracker to hide it.</p>';
+          '<p>Slide downhill for speed. Tap jump on each landing to bunnyhop. Drag the jump button to steer. Tap again near a wall to kick off it.</p>'+
+          '<p>Tap a quest to show a trail. Swipe to aim while circling a relic. Tap the gold tracker to hide it.</p>';
       }else{
         const b=id=>both(save.bindings,id);
         const pairs=[[moveKeys(),'Move'],['Mouse','Look'],[b('mine'),'Mine'],[b('vacuum'),'Vacuum'],
           [b('jump'),'Jump'],[b('slide'),'Slide'],[b('dash'),'Dash'],[b('sell'),'Trade'],[b('caves'),'Cave map'],
-          [b('journal'),'Journal'],[b('audio'),'Sound'],[b('track'),'Track goal'],[b('focus'),'Face goal'],
+          [b('journal'),'Journal'],[b('audio'),'Sound'],[b('track'),'Track goal'],
           [b('shopRoute'),'Shop trail'],[b('fullscreen'),'Fullscreen'],[control('pause','Esc')+(primary(save.bindings,'pause')?' / Esc':''),'Pause']];
         body+='<div class="guide">'+pairs.map(([key,name])=>'<div><b>'+key+'</b>'+name+'</div>').join('')+'</div>';
-        body+='<p class="explain">Hold jump to bunnyhop. Tap jump again near a wall to kick off it. You can escape a shaft before you fall five meters. Aim at the shopkeeper to upgrade.</p>';
+        body+='<p class="explain">Slide downhill for speed. Tap jump on each landing to bunnyhop. Tap again near a wall to kick off it. Aim at the shopkeeper to upgrade.</p>';
       }
       body+='<div class="settings">'+slider('sensitivity','Sensitivity',25,250,'%')+slider('fov','Field of view',52,90,'°')+
         '<div>'+button('steady',save.steady?'Steady view':'Head bob','subtle')+button('inverted',save.inverted?'Inverted Y':'Normal Y','subtle')+button('radar','Map '+(save.radar?'on':'off'),'subtle')+'</div></div>';
-      body+=button('close','Resume','blue wide')+'<button class="plain" data-act="confirm">Reset progress</button>';
+      body+=paused?'<button class="plain" data-act="confirm">Reset this slot</button>':button('close','Done','blue wide');
     }else if(page==='confirm'){
-      title='Start over?';body='<p>This erases all coins, gems, upgrades, seals and cave unlocks in this save.</p>'+button('pause','Keep playing','blue wide')+'<button class="plain" data-act="reset">Erase save and restart</button>';
+      title='Restart slot '+(slot+1)+'?';body='<p>This erases all coins, gems, upgrades, seals and cave unlocks in this slot. Your other saves stay intact.</p>'+button('pause','Keep playing','blue wide')+'<button class="plain" data-act="reset">Erase save and restart</button>';
     }else if(page==='result'){
       desc=c.name;title=medal(save.cave,trial.ms)+' medal!';
       body='<div class="lesson">'+picture(c)+'<div><h3>'+clockText(trial.ms)+'</h3><p>'+(trial.record?'New personal best!':'Personal best · '+clockText(save.bests[save.cave]))+'</p></div></div>'+

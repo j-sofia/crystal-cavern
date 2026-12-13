@@ -159,6 +159,7 @@ internal sealed class GameWindow : Form
             page.Settings.IsStatusBarEnabled = false;
             page.Settings.AreHostObjectsAllowed = false;
             page.Settings.IsWebMessageEnabled = false;
+            page.WindowCloseRequested += (sender, args) => BeginInvoke(new Action(Close));
             page.NewWindowRequested += (sender, args) => args.Handled = true;
             page.NavigationStarting += (sender, args) => args.Cancel = args.Uri != GameUrl;
             byte[] html = Launcher.Resource("game.html");

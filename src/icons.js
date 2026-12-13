@@ -64,7 +64,7 @@ paths.lens=`<g stroke="#201637" stroke-width="3.5"><path d="m33 40 9-9 19 20-9 1
 paths.dash='<path fill="#ffcc50" stroke="#241939" stroke-width="4" stroke-linejoin="round" d="M11 8L34 32 11 56H25L49 32 25 8ZM21 32H5l-3-9h11z"/><path fill="#fff" d="M36 10h7l18 22-18 22h-7l18-22Z"/>';
 paths.jump='<path fill="#6df4ff" stroke="#e4fcff" stroke-width="3" stroke-linejoin="round" d="M32 5 6 31h17v14h18V31h17Z"/><path fill="#6df4ff" d="M23 50h18v4H23zm0 7h18v2H23z"/>';
 paths.slide='<g fill="none" stroke-linejoin="round" stroke-linecap="round"><circle cx="14" cy="13" r="8" fill="#e4fcff"/><path stroke="#e4fcff" stroke-width="8" d="m17 26 13 15 13-11 13 12M21 30h10l6-8M18 27 7 40"/><path stroke="#6df4ff" stroke-width="5" d="M15 51h42M4 59h29"/></g>';
-paths.target='<g fill="none" stroke="#ffda79" stroke-linecap="round" stroke-width="5"><circle cx="32" cy="32" r="20"/><path d="M32 5v12M32 47v12M5 32h12M47 32h12"/></g><path fill="#fff" d="m32 21 8 11-8 11-8-11z"/>';
+
 paths.vac='<g transform="rotate(34 32 32)" stroke="#122743" stroke-linejoin="round" stroke-width="3"><rect x="16" y="14" width="32" height="31" rx="9" fill="#405380"/><path fill="#faaa34" d="M19 16 13 5h38l-6 11zM14 35h36v8H14z"/><path stroke="#62faff" stroke-width="4" d="M23 21v10m9-10v10m9-10v10"/><path fill="#9cecff" d="M22 44h20v5a10 10 0 0 1-20 0z"/><path stroke="#ffeda0" d="M16 7h32"/></g>';
 
 paths.book=`<g stroke-linejoin="round" stroke="#151630" stroke-width="3">

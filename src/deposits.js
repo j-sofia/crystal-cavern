@@ -1,19 +1,16 @@
 import * as T from 'three';
 import {random,TAU,sin,cos,rgb,attr} from './graphics.js';
 
-// Ordinary veins in the same cave share geology. The tier still determines
-// the mineral colour, yield and objective, independent of the host rock.
-const geology=[
-  ['geode','seam','geode'], ['chimney','seam','geode'],
-  ['bloom','seam','bloom'], ['star','geode','star'],
-  ['ice','geode','ice'], ['whorl','bloom','whorl'],
-  ['pyrite','seam','pyrite'], ['fulgurite','geode','fulgurite'],
-  ['tablet','whorl','tablet'], ['crown','geode','crown']
-];
-export function depositType(index,site,tier){
-  if(site===0&&index===0||[3,5,9,11].includes(site))return 'shard';
-  const [signature,minor,rich]=geology[index];
-  return tier===2?rich:[4,6,8,12].includes(site)?minor:signature;
+// A mineral has a recognizable silhouette, independent of its site and tier.
+const geology={
+  Aqua:'shard',Iris:'geode',Ruby:'opal',Lime:'bloom',Ice:'moon',Star:'star',
+  Frost:'ice',Boreal:'aurora',Coral:'coral',Pearl:'pearl',Brass:'pyrite',
+  Volt:'fulgurite',Bolt:'spire',Sand:'whorl',Rune:'tablet',Dark:'crown',Nova:'nova'
+};
+export function depositType(mineral,index){
+  if(mineral==='Rose')return index===3?'orbit':index===9?'moth':'rosette';
+  if(mineral==='Amber')return index===1?'chimney':index===6?'sunwheel':'sunflower';
+  return geology[mineral];
 }
 
 const mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);
@@ -66,6 +63,204 @@ export function depositGeometry(kind,seed,colors,stone){
     join(ring(.94,0),middle,i=>i%3?host:ash);
     join(middle,top,i=>i%2?host:ash);
     cap(top,[0,height,0],ash);
+  }
+  // The curved stones share the same draw call and raycast as their matrix.
+  // Their info attribute stores the ellipsoid normal instead of a flat tint.
+  function cabochon(center,radii,polish,n=20){
+    const vertex=(latitude,a)=>{
+      const dir=polar(a,sin(latitude),cos(latitude));
+      positions.push(...dir.map((v,i)=>v*radii[i]+center[i]));
+      tints.push(...dir.map((v,i)=>v/radii[i]));
+      facets.push(polish,1,3);edges.push(0,0,0);
+    };
+    const bands=n/2;
+    for(let j=0;j<bands;j++)for(let i=0;i<n;i++){
+      const lo=TAU*(j/bands-.5)/2,hi=lo+TAU/(2*bands),a=TAU*i/n,b=TAU*(i+1)/n;
+      if(j){vertex(lo,a);vertex(lo,b);vertex(hi,b);}
+      if(j<bands-1){vertex(lo,a);vertex(hi,b);vertex(hi,a);}
+    }
+  }
+  // Double-sided mineral blades with a raised spine and pale leading edge.
+  function blade(foot,left,tip,right,ridge,back){
+    const belt=[foot,left,tip,right];
+    for(let i=0;i<4;i++){
+      const a=belt[i],b=belt[(i+1)%4];
+      tri(a,b,ridge,[deep,glint,body,dark][i],true);
+      tri(b,a,back,[deep,body,glint,dark][i],true);
+    }
+  }
+  // A rose of overlapping, spiralled plates. The base of each plate is
+  // embedded behind the next whorl and the tips curl toward the viewer.
+  function rosette(){
+    bed(1.28,.7,12);
+    fault(.92,2.23,10);
+    for(let layer=0;layer<3;layer++){
+      const n=10-2*layer,r=1.52-layer*.46,z=.16+layer*.42;
+      const spin=span(0,TAU);
+      for(let i=0;i<n;i++){
+        const a=spin+TAU*i/n;
+        const p=(angle,w,h)=>[sin(a+angle)*w*r,1.69+cos(a+angle)*w*r,z+h];
+        blade(p(0,.21,-.41),p(-.54,.81,.09),p(.11,span(.94,1.08),.37),
+          p(.42,.78,.17),p(-.1,.64,.48),p(-.04,.76,-.27));
+      }
+    }
+    splinter([0,1.63,.73],[.08,1.68,1.61],.28,6,true);
+  }
+  function orbit(){
+    bed(1.31,.57,12);
+    fault(.68,1.37,9);
+    cabochon([0,1.81,0],[1.03,1.07,1.03],.28,24);
+    const tilt=span(.33,.58)*(seed%2?1:-1);
+    const path=(a,r,h=0)=>{
+      const x=cos(a)*r,y=-.28*sin(a)*r+h;
+      return [x*cos(tilt)-y*sin(tilt),1.81+y*cos(tilt)+x*sin(tilt),r*sin(a)];
+    };
+    for(const [inner,outer,tone] of [[1,1.26,body],[1.26,1.34,white],[1.46,1.61,glint]]){
+      const track=(r,h)=>row(32,a=>path(a,r,h));
+      const top=track(outer,.044),base=track(outer,-.044);
+      join(track(inner,.044),top,tone,true);
+      join(top,base,deep,true);join(base,track(inner,-.044),tone,true);
+    }
+    for(let j=0;j<12;j++){
+      const a=j*TAU/12;
+      splinter(path(a,1.53,-.02),path(a+.04,1.62,span(.12,.34)),.12,5,j%3===0);
+    }
+  }
+  function moth(){
+    bed(1.35,.68,10);
+    fault(.74,2.35,8);
+    const tilt=span(.86,.99);
+    for(const s of [-1,1]){
+      const wing=(x,y,z)=>[x*s*tilt,y,z];
+      for(const [outline,x,y] of [
+        [[[.09,1.57],[.58,2.87],[1.56,3.51],[1.79,3.01],[1.53,2.11],[1.04,1.76]],1.07,2.52],
+        [[[.13,1.61],[1.25,1.96],[1.66,1.56],[1.43,.63],[.65,.86]],1.08,1.32]
+      ]){
+        const rim=outline.map(([u,h])=>wing(u,h,.03));
+        const inner=rim.map(p=>mix(p,wing(x,y,.45),.13));
+        join(rim,inner,glint,true);
+        cap(inner,wing(x,y,.61),body,true);cap(rim,wing(x,y,-.53),deep,true);
+        for(const point of inner)splinter(wing(x,y,.61),point,.051,4);
+        cabochon(wing(x,y,.55),[.21,.24,.14],.68,12);
+      }
+      splinter(wing(.1,2.11,0),wing(.62,3.16,.27),.164,5,true);
+      splinter(wing(.32,.14,.1),wing(.93,1.49,.96),.24,6);
+    }
+    splinter([0,.4,.4],[0,3.06,.23],.36,6,true);
+  }
+  function sun(wheel){
+    bed(1.27,.69,11);
+    fault(.73,1.4,9);
+    const center=1.83,p=(a,r,z)=>[r*sin(a),center+r*cos(a),z];
+    const n=wheel?12:17,spin=span(0,.44);
+    for(let i=0;i<n;i++){
+      const a=i*TAU/n+spin;
+      const w=TAU/n*.53,tip=i%2?1.36:1.69;
+      const skew=wheel?.09:.28;
+      blade(p(a,.45,0),p(a-w,.96,.02),p(a+skew,tip,0),p(a+w,1.01,.02),
+        p(a,1.07,.34),p(a,1.07,-.34));
+    }
+    // Both sides of the brass sun have recessed copper and enamel rings.
+    if(wheel)for(const side of [-1,1]){
+      const ring=(r,z)=>row(24,a=>p(a,r,z*side));
+      let rim=ring(1.04,0);
+      for(const [r,z,tone] of [[1.04,.26,dark],[.99,.32,glint],[.79,.32,deep],
+        [.75,.38,white],[.7,.43,body],[.65,.45,dark]]){
+        const next=ring(r,z);
+        join(rim,next,tone,true);rim=next;
+      }
+      for(let i=0;i<n;i++){
+        const a=i*TAU/n+spin;
+        splinter(p(a,.894,.3*side),p(a,.894,.416*side),.073,6,true);
+      }
+    }
+    const radius=wheel?.81:.94;
+    cabochon([0,center,0],[radius,radius,.94],.06,24);
+  }
+  function moon(){
+    bed(1.26,.7,12);
+    // A sweep of widening bands gives the crescent its two sharp horns.
+    let previous;
+    for(let j=0;j<=24;j++){
+      const t=j/24,a=-.33+t*3.97,w=.018+.48*sin(t*Math.PI);
+      const rim=row(8,b=>[-(1.07+w*cos(b))*sin(a),1.81+(1.21+w*cos(b))*cos(a),w*1.38*sin(b)]);
+      if(previous)join(previous,rim,i=>[deep,body,glint,white,body,glint,body,dark][i],true);
+      previous=rim;
+    }
+    cabochon([.23,1.69,0],[.916,.916,.916],.68);
+    for(let i=0;i<6;i++){
+      const a=i*.57-.7;
+      splinter([.42,.14,0],[.52+sin(a)*.95,span(1.03,1.57),cos(a)*.91],.215,5,i%2===0);
+    }
+  }
+  function opal(pearl){
+    bed(1.31,.7,13);
+    if(pearl){
+      for(let i=-6;i<=6;i++){
+        const a=i*.208;
+        splinter([0,.42,-.19],[1.55*sin(a),1.1+1.94*cos(a),-.68],.31,5,i%2===0);
+      }
+      cabochon([0,1.71,.31],[1.02,1.02,1.02],.98,24);
+      for(const s of [-1,1])cabochon([s*.83,.78,.67],[.446,.446,.446],.86,14);
+    }else{
+      fault(1.09,1.54,10);
+      cabochon([0,1.84,0],[1.06,1.45,1.06],0,24);
+      for(let i=0;i<8;i++){
+        const a=i*TAU/8,h=span(1.54,2.28);
+        blade(polar(a,.18,.79),polar(a-.44,1,1.19),polar(a+.33,h,1.07),
+          polar(a+.35,1,1.19),polar(a,1,1.43),polar(a,1,.84));
+      }
+    }
+  }
+  function coral(){
+    bed(1.32,.7,13);fault(.78,2.19,9);
+    splinter([0,1.28,0],[0,3.03,0],.35,7);
+    cabochon([0,3.03,0],[.33,.41,.33],.43,12);
+    for(let i=0;i<7;i++){
+      const a=i*TAU/7,h=span(1.8,3.03);
+      const joint=polar(a,h*.56,.94);
+      splinter(polar(a,.18,.32),joint,.37,7);
+      for(const side of [-1,1]){
+        const bud=polar(a+side*.21,h+(side===1?.24:-.25),side===1?.96:1.34);
+        splinter(polar(a,h*.4,.81),bud,.23,6);
+        cabochon(bud,[.216,.262,.216],.43,8);
+      }
+    }
+  }
+  function spire(){
+    bed(1.33,.68,12);
+    for(let j=0;j<4;j++){
+      const y=.73+j*.68,r=1.43-j*.19;
+      const rim=(w,h)=>row(6,a=>polar(a+j*.28,y+h,r*w));
+      const lip=rim(1,0),edge=rim(.97,.066);
+      join(rim(.44,-.45),lip,i=>i%2?deep:dark,true);
+      join(lip,edge,glint,true);join(edge,rim(.49,.32),i=>i%2?body:glint,true);
+    }
+    splinter([0,2.22,0],[0,3.69,0],.45,6,true);
+  }
+  function aurora(){
+    bed(1.29,.62,13);fault(.78,1.65,8);
+    for(let j=-5;j<=5;j++){
+      const x=j*.279,z=.39*sin(j*.73),h=2.88+.46*sin(j*.67+1.2)+span(-.18,.18);
+      const p=(w,y,d)=>[x*(.7+.41*y/h)+w,y,z+d];
+      const section=(y,r)=>row(5,a=>p(r*sin(a),y,r*1.59*cos(a)));
+      const base=section(.21,.22),edge=section(h-.39,.27);
+      join(base,edge,i=>i%2?deep:body,true);
+      cap(edge,p(0,h,.02),glint,true);
+    }
+  }
+  function nova(){
+    bed(1.26,.66,10);fault(.64,1.31,8);
+    const p=(a,r,z)=>[sin(a)*r,1.85+cos(a)*r,z];
+    const rim=row(16,(a,j)=>p(a,j%2?.72:j%4?1.28:1.78,0));
+    for(const s of [-1,1]){
+      const cut=(r,z)=>row(16,(a,j)=>p(a,j%2?r*.92:r,z*s));
+      const shell=cut(.81,.59),band=cut(.73,.72),core=cut(.46,1.02);
+      join(rim,shell,i=>i%2?deep:body,true);
+      join(shell,band,glint,true);
+      join(band,core,i=>i%2?dark:body,true);
+      cap(core,[0,1.85,s*1.36],white,true);
+    }
   }
   // The same mineral threads emerge around the back of a deposit. Each seam
   // follows a rough polygon loop and branches instead of repeating decals.
@@ -222,34 +417,48 @@ export function depositGeometry(kind,seed,colors,stone){
     }
   }
   switch(kind){
+    case 'rosette':rosette();break;
+    case 'orbit':orbit();break;
+    case 'moth':moth();break;
+    case 'sunwheel':case 'sunflower':sun(kind==='sunwheel');break;
+    case 'moon':moon();break;
+    case 'opal':case 'pearl':opal(kind==='pearl');break;
+    case 'coral':coral();break;
+    case 'spire':spire();break;
+    case 'aurora':aurora();break;
+    case 'nova':nova();break;
     case 'geode':case 'star':geode(kind==='star');break;
     case 'bloom':case 'crown':bloom(kind==='crown');break;
     case 'whorl':whorl();break;
     case 'tablet':tablet();break;
     case 'pyrite':pyrite();break;
-    default:{
+    case 'ice':case 'chimney':case 'fulgurite':{
       const ice=kind==='ice',volcanic=kind==='chimney',storm=kind==='fulgurite';
       bed(1.35,.54,12);
-      fault(volcanic?1.046:1.21,volcanic?2.97:2.37,ice?8:12,storm||ice);
+      fault(volcanic?1.046:1.21,volcanic?2.97:2.56,ice?8:12,storm||ice);
       for(let j=0;j<7;j++){
-        const a=j*TAU/7,r=span(.63,.84);
+        const a=j*TAU/7;
         if(ice)splinter(polar(a,.39,.59),polar(a+.26,span(2.22,3.87),1.23),.347,4,j%2===0);
         else if(storm){
           const heel=polar(a,1.64,.48),knee=polar(a+.47,2.328,1.095),tip=polar(a,span(2.764,3.495),1.19);
           splinter(heel,knee,.23,4);splinter(mix(knee,heel,.19),tip,.17,4,true);
-        }else if(volcanic){
+        }else{
           const bottom=polar(a,.09,.92),top=polar(a,span(1.31,2.56),1.13);
           const section=(at,r)=>row(6,v=>[at[0]+cos(v)*r,at[1],at[2]+sin(v)*r]);
           const lip=section(top,.33),band=section(mix(top,bottom,.074),.34);
           join(section(bottom,.427),band,host);join(band,lip,body,true);cap(lip,top,deep,true);
-        }else splinter(polar(a,1.73,.48),polar(a+.38,span(2.37,3.14),r),span(.18,.33),6);
+        }
       }
       break;
     }
   }
-  for(let j=0;j<11;j++){
-    const a=j*TAU/11;
-    splinter(polar(a,.05,1.08),polar(a+.103,span(.45,.91),1.485),span(.093,.201),5,j%3===0);
+  // Satellite druses grow in uneven groups around each larger formation.
+  const satellites=5+seed%7;
+  for(let j=0;j<satellites;j++){
+    const a=j*TAU/satellites+span(-.18,.18);
+    const h=span(.41,.91);
+    if(kind==='pearl'||kind==='coral')cabochon(polar(a,h*.44,1.19),[.25,.25,.25],.72,10);
+    else splinter(polar(a,.05,1.08),polar(a+.103,h,1.485),span(.093,.201),5,j%3===0);
   }
   const g=new T.BufferGeometry();
   attr(g,'position',positions);attr(g,'info',tints);attr(g,'facet',facets);attr(g,'bary',edges);

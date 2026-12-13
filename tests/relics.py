@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from helpers import game, seed, mine, approach, state, vacuum, KEY
+from helpers import game, seed, mine, approach, state, vacuum, KEY, LOOK, aim_arrow
 
 
 with game() as page:
@@ -26,8 +26,13 @@ with game() as page:
         expect(clue).to_contain_text(re.compile('→ D|A ←'))
         key = 'd' if '→ D' in clue.text_content() else 'a'
         down(key)
-        green()
+        page.wait_for_function("""() => {
+            (""" + LOOK + """)('#tracker em');
+            return !!document.querySelector('#clue.ok');
+        }""")
         up(key)
+        aim_arrow(page)
+        green()
 
     def layer(step, total=3):
         press('f')
@@ -36,16 +41,18 @@ with game() as page:
 
     def sequence():
         for _ in range(3):
-            action = re.search(r'\[(Pick|Dash|Suction)\]', clue.text_content())[1]
+            assert sorted(clue.text_content().split(', ')) == ['Dash', 'Pick', 'Vacuum']
+            current = clue.locator('.current')
+            action = current.text_content()
             if action == 'Pick':
                 press('f')
             elif action == 'Dash':
                 dash()
             else:
                 with vacuum(page):
-                    expect(clue).not_to_contain_text('[Suction]')
+                    expect(clue.locator('.current', has_text='Vacuum')).to_have_count(0)
                 continue
-            expect(clue).not_to_contain_text(f'[{action}]')
+            expect(clue.locator('.current', has_text=action)).to_have_count(0)
         green()
         mine(page, 2)
 
@@ -58,7 +65,6 @@ with game() as page:
         mine(page, 1)
         approach(page, name, stop_at=2.6)
         expect(clue).to_be_visible()
-        down('t')
         if name == 'Locked cache':
             dash()
             green()
@@ -110,7 +116,6 @@ with game() as page:
         page.wait_for_function('k => JSON.parse(localStorage.getItem(k)).smashes === 2', arg=KEY)
         if name == 'Giant clam':
             page.mouse.up()
-        up('t')
         assert state(page)['records'][index][0] == 1
         print('PASS', name, flush=True)
 
@@ -119,7 +124,6 @@ with game() as page:
     seed(page, version=2, cave=5, unlocked=5, levels=[7, 4, 4, 3, 3, 2], steady=True)
     mine(page, 1)
     approach(page, 'Giant clam', stop_at=2.6)
-    down('t')
 
     def open_clam():
         with vacuum(page):
@@ -141,6 +145,5 @@ with game() as page:
     assert hp() == partial
     open_clam()
     mine(page, 2)
-    up('t')
     assert state(page)['records'][5][0] == 1
     print('PASS Giant clam needs two openings with a mid-tier pick', flush=True)

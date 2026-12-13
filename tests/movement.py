@@ -31,27 +31,35 @@ with game(clock=True) as page:
 
     fresh_lane()
     start = distance()
-    press('Space')
+    down('Space')
     advance(160)
     assert moving('jump') == 0
+    # Repeated keydowns from holding Space must not buffer another jump.
+    advance(320)
+    down('Space')
     advance(720)
     assert momentum.is_hidden() and distance() == start
+    up('Space')
     down('w')
     advance(192)
-    down('Space')
+    press('Space')
     advance(96)
     first = moving('jump')
-    advance(528)
+    advance(368)
+    press('Space')
+    advance(160)
     second = moving('hop')
     assert page.locator('#moveState').text_content() == 'Hop ×2'
-    advance(544)
+    advance(384)
+    down('Space')
+    advance(160)
     third = moving('hop')
     assert page.locator('#moveState').text_content() == 'Hop ×3'
     assert 4 < first < second < third, (first, second, third)
     snapshot(page, 'bunnyhop')
-    print('Standing jump, landing and three-hop acceleration passed', first, second, third, flush=True)
+    print('Single jump on hold and three-tap acceleration passed', first, second, third, flush=True)
 
-    # Pause with both keys still held. Resuming must clear auto-hop and movement
+    # Pause with both keys still held. Resuming must clear jump and movement
     # inputs even if the browser missed the physical release while paused.
     press('p')
     advance(256)
@@ -133,8 +141,8 @@ with game(clock=True) as page:
     assert momentum.is_hidden()
     print('Air strafe, slide queued until landing and coast to rest passed', flush=True)
 
-    # A second slide can be queued as soon as we leave the first. Holding
-    # jump through that landing should preserve the chain through the skid.
+    # Holding jump through a queued landing skid must leave us on the ground.
+    # The next fresh press can still launch a second hop out of that skid.
     fresh_lane()
     down('w')
     press('c')
@@ -147,8 +155,11 @@ with game(clock=True) as page:
     advance(544)
     moving('slide')
     advance(128)
+    moving('slide')
+    up('Space')
+    press('Space')
+    advance(64)
     moving('hop')
     assert page.locator('#moveState').text_content() == 'Hop ×2'
-    up('Space')
     up('w')
-    print('Slide jump, landing skid and automatic second hop passed', flush=True)
+    print('Slide jump, landing skid and tapped second hop passed', flush=True)

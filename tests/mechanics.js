@@ -1,12 +1,14 @@
 import {nodeHealth,pickDamage,layers} from '../src/balance.js';
 import {spotHit,shiftSpot} from '../src/weakspots.js';
-import {floorY,isInside,constrain,outlines,moveSite,pits,isPit,ledges} from '../src/terrain.js';
+import {floorY,isInside,constrain,outlines,sites,pits,isPit,ledges,bounds,terrainGrid} from '../src/terrain.js';
+import {depositType} from '../src/deposits.js';
+import {buildNodes,releaseNodes} from '../src/crystals.js';
 import {Ray,Scene,PerspectiveCamera,Vector3,Mesh,Group,BoxGeometry,MeshBasicMaterial} from 'three';
-import {FirstPerson,Aim,EYE,direction,bearing} from '../src/motion.js';
+import {FirstPerson,Aim,EYE,pickReach,direction,bearing,Sector} from '../src/motion.js';
 import {RUN,advance,queueJump,queueSlide,resetMotion,startDash} from '../src/movement.js';
 import {approach} from '../src/route.js';
 import {setCone, inCone, initPuzzle, tickPuzzle, dashPuzzle, strikePuzzle} from '../src/challenges.js';
-import {caves, canUnlock, cleared, goals, rareName} from '../src/expedition.js';
+import {caves, canUnlock, cleared, goals, rareName, routes, medal, silverTime, clockText} from '../src/expedition.js';
 import {defaults, tools, reach, power, saleValue, restore, load, write, storeKey} from '../src/progress.js';
 import {GemField} from '../src/gems.js';
 
@@ -54,14 +56,14 @@ function lane({collision=()=>{},bounds={x:1000,zMin:-1000,zMax:1000},groundY,pit
   resetMotion(h);
   const world={bounds,collision,groundY,pit,ledges,wall,emit:(type,value)=>events.push([type,value])};
   function drive(seconds,keys={}){
-    const control={right:0,forward:0,jump:false,run:RUN,...keys};
+    const control={right:0,forward:0,run:RUN,...keys};
     const count=Math.ceil(fps*seconds-1e-8);
     for(let i=0;i<count&&!h.fallen;i++)advance(h,seconds/count,control,world);
   }
   return {h,events,drive};
 }
 
-test('Ground acceleration, analog input, braking, and locked strafe radius',()=>{
+test('Ground acceleration, analog input, braking, and boot upgrades',()=>{
   const {h,drive}=lane();
   drive(.05,{forward:1});
   assert(h.speed>2&&h.speed<4,'Quick, progressive acceleration');
@@ -74,14 +76,11 @@ test('Ground acceleration, analog input, braking, and locked strafe radius',()=>
   const start=h.x;
   drive(.15);
   assert(h.x>start&&h.x-start<.12&&h.speed===0,'A little coast, then stop');
-  const focus={x:h.x,z:h.z+3};
-  drive(9,{focus,right:1});
-  assert(Math.abs(Math.hypot(h.x-focus.x,h.z-focus.z)-3)<.001,'Tight orbit of a relic');
   drive(.3,{forward:1,run:RUN*1.48});
   equal(h.speed,RUN*1.48,'Boot upgrade scales running speed');
 });
 
-test('Jump apex, landing, timing buffers and a held bunnyhop chain',()=>{
+test('Jump apex, landing, timing buffers and a tap-only bunnyhop chain',()=>{
   const {h,drive,events}=lane();
   queueJump(h);drive(.275);
   assert(h.air&&h.height>1.12&&h.height<1.15&&Math.abs(h.vy)<.001,'Apex follows gravity');
@@ -98,12 +97,70 @@ test('Jump apex, landing, timing buffers and a held bunnyhop chain',()=>{
   assert(!h.air&&h.grace>0,'Slightly late input window');
   queueJump(h);drive(.09,{forward:1});
   assert(h.hops===3&&h.speed>second,'Late manual hop still earns speed');
-  drive(6,{forward:1,jump:true});
+  drive(.4,{forward:1});
+  for(let i=0;i<10;i++){
+    queueJump(h);
+    drive(.55,{forward:1});
+  }
   assert(h.hops>=13&&h.speed>RUN*2&&h.speed<12,'Sustained hopping is fast and bounded');
   drive(1);
   assert(!h.hops&&!h.air&&!h.speed,'Let go to settle');
   queueJump(h);drive(.13);queueJump(h);drive(.56);
   assert(!h.air&&!h.jumpQueue,'Early press gives no midair jump or lingering buffer');
+});
+
+test('Holding jump never repeats, even at dash speed up a steep ramp',()=>{
+  for(const fps of [18,60,144,240])for(const grade of [0,.25,.75]){
+    const {h,drive,events}=lane({fps,groundY:(x,z)=>z*grade});
+    startDash(h,0,1,1);
+    queueJump(h);
+    drive(.12,{forward:1,jump:true});
+    assert(h.air&&h.height>.2,'Climbing the slope cannot cancel takeoff');
+    drive(1.9,{forward:1,jump:true});
+    equal(events.filter(([e])=>e==='jump').length,1,'One takeoff per press');
+    equal(events.filter(([e])=>e==='land').length,1,'One landing on a continuous slope');
+    assert(!h.air&&!h.grace&&!h.hops&&!h.jumpQueue,'Holding cannot retain a hop chain');
+    queueJump(h);drive(.07,{forward:1});
+    assert(h.air&&h.hops===1,'A new tap jumps again');
+  }
+});
+
+test('Downhill skids follow the grade, carry into jumps and stay bounded',()=>{
+  for(const fps of [18,60,144,240]){
+    const slope=(grade,side=0)=>lane({fps,groundY:(x,z)=>side*x-grade*z});
+    const flat=slope(0),across=slope(0,.45),up=slope(-.3),down=slope(.2);
+    for(const {h,drive} of [flat,across,up,down]){
+      queueSlide(h);
+      drive(.12);
+      h.yaw=Math.PI;
+      drive(.4);
+    }
+    assert(flat.h.slide&&Math.abs(flat.h.speed-(RUN+3.95-7.6*.52))<.001,'Flat skid drag');
+    equal(across.h.speed,flat.h.speed,'Traversing across a slope gives no downhill energy');
+    equal(up.h.speed,flat.h.speed,'Climbing uphill gives no downhill energy');
+    assert(down.h.speed>16&&down.h.z>flat.h.z*1.7,'Downhill slides rapidly gain speed and distance');
+    down.drive(1);
+    const speed=down.h.speed;
+    assert(down.h.slide&&speed>18&&speed<20,'A sustained descent extends the slide up to a safe speed');
+    queueJump(down.h);down.drive(.14);
+    assert(down.h.air&&!down.h.slide&&Math.abs(down.h.speed-speed)<.001,'Jumping carries downhill speed');
+    const crest=lane({fps,groundY:(x,z)=>-Math.min(z,10)*.4});
+    queueSlide(crest.h);crest.drive(.74);
+    assert(crest.h.z>10&&crest.h.slide&&crest.h.speed>16,'Coast beyond the foot of the hill');
+    crest.drive(.8);
+    assert(!crest.h.slide&&!crest.h.speed,'Flat terrain ends the skid normally');
+    const steep=slope(.64);
+    queueSlide(steep.h);steep.drive(.34);
+    steep.drive(.52,{forward:-1});
+    assert(!steep.h.slide&&steep.h.vz<0,'Counter-input can brake even on the steepest ramps');
+    const drop=lane({fps,groundY:(x,z)=>z>=1?-3:0});
+    queueSlide(drop.h);drop.drive(.15);
+    assert(drop.h.air&&!drop.h.slide&&drop.h.speed<9,'Falling off a ledge gives no slope boost');
+    const grotto=lane({fps,groundY:(x,z)=>floorY(0,x,z)});
+    Object.assign(grotto.h,{x:5,z:22,floor:floorY(0,5,22),yaw:Math.PI});
+    queueSlide(grotto.h);grotto.drive(.5);
+    assert(grotto.h.speed>14&&grotto.h.slide,'The first gallery has a fast downhill route');
+  }
 });
 
 test('Momentum survives free look, carves with input and brakes on reversal',()=>{
@@ -227,7 +284,7 @@ test('Wall jumps require a fresh press and preserve tangential speed',()=>{
   for(const fps of [18,30,60,144,240]){
     const wall=(x,z)=>({d:Math.abs(z),nx:0,nz:-1});
     const {h,drive,events}=lane({fps,wall,bounds:{x:15,zMin:-15,zMax:0}});
-    drive(.21,{forward:1,jump:true});
+    queueJump(h);drive(.21,{forward:1,jump:true});
     assert(h.wallTime>0&&!h.rebounding&&h.vy<3,'Holding jump does not cause an unintended kick');
     h.vx=6;
     queueJump(h);drive(.035);
@@ -259,7 +316,11 @@ test('Movement and camera stay consistent across frame rates',()=>{
     const {h,drive}=lane({fps});
     drive(.25,{forward:1});
     queueSlide(h);drive(.18,{forward:1});
-    drive(2.6,{forward:1,jump:true});
+    queueJump(h);drive(.46,{forward:1});
+    for(let i=0;i<4;i++){
+      queueJump(h);
+      drive(.54,{forward:1});
+    }
     results.push([h.z,h.height,h.speed,h.hops]);
   }
   const spread=i=>Math.max(...results.map(r=>r[i]))-Math.min(...results.map(r=>r[i]));
@@ -298,6 +359,13 @@ test('Reticle acquires the visible surface, respects cover, range, and facing',(
   const ridge=(x,z)=>z>1&&z<1.8?3:0;
   assert(!aim.cast(cam,h,[near],[],camp,ridge),'Cliff blocks the line to a vein');
   assert(aim.cast(cam,h,[near],[],camp,ridge,()=>true)===near,'Can mine over an opening');
+  for(let i=1;i<=tools[0].cost.length;i++){
+    const vein=node(pickReach(i)-.05);
+    aim.cast(cam,h,[vein],[],camp,undefined,undefined,i-1);
+    assert(!aim.inRange,'Previous tier falls short');
+    aim.cast(cam,h,[vein],[],camp,undefined,undefined,i);
+    assert(aim.inRange,'Upgrading the pick extends its reach');
+  }
   near.hp=0;
   assert(cast()===far&&!aim.inRange,'Preview a distant vein without hitting it');
   near.hp=3;near.growth=.2;
@@ -415,6 +483,39 @@ test('Gem intake respects cone, active input and backpack capacity', () => {
   equal(field.items.length,2,'Do not overfill when multiple gems arrive together');
 });
 
+test('Vacuum keeps a wider grip on captured gems without widening acquisition',()=>{
+  const field=gemField();
+  const rad=Math.PI/180;
+  for(const level of [0,tools[2].power.length-1])for(const boosted of [false,true]){
+    const c=cone(level,0,true,boosted),edge=c.half;
+    const turn=(angle,pitch=0)=>setCone(c,0,0,angle,reach(level),tools[2].power[level],true,boosted,pitch);
+    const tick=()=>field.update(0,1/60,{x:0,z:0},c,5,()=>{throw Error('Unexpected instant pickup');});
+    const q=gem(0,5,1);
+    field.items=[q];
+    turn(edge+7*rad);tick();
+    assert(!q.pull,'An untouched gem in the outer margin stays put');
+    turn(0);tick();
+    const start=q.pull;
+    assert(start>0,'Entering the visible cone captures the gem');
+    const loose=gem(q.x,q.z,1,q.y);
+    field.items.push(loose);
+    turn(edge+7*rad);tick();
+    assert(q.pull>start&&!loose.pull,'Same position, only the captured gem continues');
+    assert(!inCone(c,q.x,q.z,q.y),'Default checks such as relic targeting still use the visible outline');
+    turn(0,edge+7*rad);tick();
+    assert(q.pull>start&&!loose.pull,'Vertical aim has the same retention margin');
+    turn(edge+19*rad);tick();
+    assert(!q.pull&&!loose.pull,'A wider turn releases the stream');
+    turn(edge+7*rad);tick();
+    assert(!q.pull,'Re-entering only the outer margin does not recapture after a drop');
+    turn(0);tick();
+    assert(q.pull&&loose.pull,'Returning the visible beam recaptures both gems');
+    field.release();
+    turn(edge+7*rad);tick();
+    assert(!q.pull&&!loose.pull,'Releasing the vacuum clears the wider grip');
+  }
+});
+
 test('Moving suction carries only gems already in the beam',()=>{
   const field=gemField(),c=cone(),hero={x:0,z:0};
   let collected;
@@ -450,7 +551,7 @@ test('Moving suction carries only gems already in the beam',()=>{
     collected=0;
     tick(dt,0,-.48);
     for(let i=0;i<fps*.5&&!collected;i++){
-      drive(dt,{forward:1,jump:true});
+      drive(dt,{forward:1});
       tick(dt,h.z,-.48,true,0,EYE+h.height);
     }
     assert(collected===1&&h.air,'A forward hop carries the targeted gem up to the nozzle');
@@ -469,6 +570,10 @@ test('Moving suction carries only gems already in the beam',()=>{
   field.items.push(gem(0,.5,2));
   tick(.05,1.1);
   equal(collected,1,'Dashing across the inlet catches only the gem already in flight');
+  field.items=[gem(0,.5,1)];collected=0;
+  tick(.05,0);
+  tick(.05,1.1,0,true,30*Math.PI/180);
+  equal(collected,1,'The retention margin also applies while crossing the moving inlet');
 });
 
 // Exercise the public interaction functions in the same order as game frames.
@@ -502,6 +607,29 @@ function puzzle(kind, seed = 0) {
   return {n,q,hero,move,tick,hit,blocked,finish,dash:()=>dashPuzzle(n)};
 }
 
+test('Directional arcs disappear on the last hit and reset on regrowth and travel',()=>{
+  const sector=new Sector(new Scene());
+  for(const kind of ['pod','gear','heart']){
+    const p=puzzle(kind),{n,q}=p;
+    n.growth=1;
+    sector.place(n,3.53,()=>0);
+    equal(sector.mesh.visible,false,'No old arc on arrival');
+    q.layers=layers[kind]-1;
+    q.phase=2;
+    p.move(q.angle);
+    sector.update(1);
+    equal(sector.mesh.visible,true,kind+' shows the last side to strike');
+    equal(p.hit(),'broken',kind+' breaks');
+    sector.update(2);
+    equal(sector.mesh.visible,false,kind+' hides immediately, even with a stale puzzle angle');
+    n.hp=n.max;n.growth=.4;
+    sector.update(3);
+    equal(sector.mesh.visible,false,'No arc during regrowth');
+    initPuzzle(n);n.growth=1;p.tick();sector.update(4);
+    equal(sector.mesh.visible,kind==='gear','Only the safe starts with a directional arc');
+  }
+});
+
 test('Gold patch follows a reachable side and rewards directional aim',()=>{
   const point=new Vector3(0,1,1),ray=new Ray(new Vector3(0,1,3),new Vector3(0,0,-1));
   const n={x:0,z:0,seed:8,hp:10,spot:{point,angle:0,index:0,transition:1}};
@@ -534,16 +662,47 @@ test('Health and armor stay in proportion to equipment throughout the expedition
   assert(p.n.hp===8&&p.q.layers===1,'Overkill cannot skip the puzzle');
 });
 
+test('Ore silhouettes distinguish minerals within a cave and vary the recurring pink and gold veins',()=>{
+  const recurring={Rose:new Set(),Amber:new Set()};
+  for(const [i,cave] of caves.entries()){
+    const forms=cave.ores.map(id=>depositType(id,i));
+    assert(forms.every(Boolean)&&new Set(forms).size===3,'Three distinct minerals in '+cave.name);
+    for(const id of Object.keys(recurring)){
+      if(cave.ores.includes(id))recurring[id].add(depositType(id,i));
+    }
+  }
+  for(const forms of Object.values(recurring))equal(forms.size,3,'A unique appearance in each cave');
+  equal(depositType('Amber',6),'sunwheel','Clockwork Mine has the Sunstone wheel');
+});
+
 test('Irregular gallery edges, height variations and ramp jumps',()=>{
   assert(new Set(outlines.map(poly=>JSON.stringify(poly))).size===10,'Unique cave boundaries');
   for(let i=0;i<10;i++){
     const heights=[];
-    for(let site=0;site<16;site++){
-      const [x,z]=moveSite(i,site,0,0);
+    const nodes=buildNodes(i);
+    for(const n of nodes)if(!n.kind){
+      equal(n.form,depositType(caves[i].ores[n.tier],i),'Ore uses its own silhouette');
+      const positions=n.mesh.geometry.attributes.position.array;
+      assert(positions.length>0&&positions.every(Number.isFinite),'Finite vertices for '+n.form);
+    }
+    equal(nodes.length,24,'Expanded cave has 24 mining sites');
+    equal(nodes.length,sites[i].length,'Every site has a deposit');
+    equal(nodes.filter(n=>n.kind).length,4,'Four relics');
+    equal(nodes.filter(n=>n.tier===2).length,5,'Five rare deposits');
+    const xs=outlines[i].map(p=>p[0]),zs=outlines[i].map(p=>p[1]);
+    assert(Math.max(...xs)-Math.min(...xs)>60&&Math.max(...zs)-Math.min(...zs)>40,'Larger gallery footprint');
+    const grid=terrainGrid;
+    for(const [x,z] of outlines[i]){
+      assert(Math.abs(x)<=bounds.x&&z>=bounds.zMin&&z<=bounds.zMax,'Boundary fits route grid');
+      assert(x>grid.x&&z>grid.z&&x<grid.x+(grid.cols-1)*grid.step&&z<grid.z+(grid.rows-1)*grid.step,'Boundary has terrain');
+    }
+    for(const [site,{x,z}] of nodes.entries()){
       assert(isInside(i,x,z),'Deposit inside cave '+i);
       assert(!isPit(i,x,z,1.54),'Mineable ground clear of shafts in cave '+i+', deposit '+site);
+      assert(nodes.every(n=>n===nodes[site]||Math.hypot(n.x-x,n.z-z)>5),'Space to walk around deposit '+site);
       heights.push(floorY(i,x,z));
     }
+    releaseNodes(nodes);
     assert(Math.max(...heights)-Math.min(...heights)>.45,'Walkable heights change within the cave');
     for(let a=0;a<30;a++){
       const [x,z]=constrain(i,45*Math.sin(a),45*Math.cos(a));
@@ -552,9 +711,9 @@ test('Irregular gallery edges, height variations and ramp jumps',()=>{
   }
   const h={x:0,z:0,yaw:0};resetMotion(h);queueJump(h);
   const world={emit(){},bounds:{x:10,zMin:-2,zMax:12},collision(){},groundY:(x,z)=>z*.25};
-  advance(h,.26,{forward:1,right:0,jump:false,run:RUN},world);
+  advance(h,.26,{forward:1,right:0,run:RUN},world);
   assert(h.floor>.2&&Math.abs(h.floor+h.height-1.131)<.005,'World height follows gravity on a ramp');
-  advance(h,.42,{forward:1,right:0,jump:false,run:RUN},world);
+  advance(h,.42,{forward:1,right:0,run:RUN},world);
   assert(!h.air&&!h.height&&h.floor>.6,'Land on the higher floor');
 });
 
@@ -668,6 +827,18 @@ test('Storm coil rejects early dashes and has a timed opening', () => {
   p.finish();
 });
 
+test('Each trial awards time-only medals and shows the correct cutoff',()=>{
+  for(const [i,route] of routes.entries()){
+    const gold=route[3]*1000,silver=silverTime(i);
+    equal(medal(i,0),'','Unplayed trial');
+    equal(medal(i,gold),'Gold','Gold at cutoff');
+    equal(medal(i,gold+1),'Silver','Over gold by a millisecond');
+    equal(medal(i,silver),'Silver','Silver at cutoff');
+    equal(medal(i,silver+1),'Bronze','Completed above silver');
+    assert(clockText(gold+1)!==clockText(gold),'Show missed cutoff in result');
+  }
+});
+
 test('Echo totem checks each of four inscriptions and ignores held suction', () => {
   const patterns = new Set();
   for (let seed=0;seed<4;seed++) {
@@ -675,6 +846,7 @@ test('Echo totem checks each of four inscriptions and ignores held suction', () 
     const action = s => s==='Dash' ? p.dash() : s==='Pick' ? p.hit() : p.tick(.15,true);
     const pattern = p.q.pattern;
     patterns.add(pattern.join());
+    assert(p.q.hint.includes('Vacuum')&&p.q.hint.split(', ').length===3,'Echo cue uses a comma-separated vacuum instruction');
     equal(action(pattern[0]),'progress','First correct symbol');
     p.tick();
     equal(action(pattern[0]),'blocked','Mismatched second symbol');
@@ -716,6 +888,12 @@ test('Legacy saves migrate and round-trip without losing earned progress', () =>
   for (const key of ['coins','count','value','cave','unlocked','smashes','gems','earned','muted']) {
     equal(migrated[key],legacy[key],'Preserve '+key);
   }
+  equal(migrated.volumes.vacuum,60,'Existing saves receive the quieter motor');
+  const prefs=restore({volumes:{vacuum:0,master:500,music:-2},bindings:{focus:['KeyT','']}});
+  equal(prefs.volumes.vacuum,0,'A silent motor stays silent');
+  equal(prefs.volumes.master,100,'Master volume capped');
+  equal(prefs.volumes.music,0,'No negative gain');
+  assert(!('focus' in prefs.bindings),'Ignore discontinued aim locking in old bindings');
   equal(migrated.version,2,'Save version');
   equal(migrated.levels.join(),'5,5,5,0,0,0','Preserve existing tools and initialize new upgrades');
   for (let i=0;i<3;i++) assert(cleared(migrated,i),'Keep old seal '+i);

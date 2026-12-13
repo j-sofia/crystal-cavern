@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {random,TAU,sin,cos,rgb} from './graphics.js';
-import {floorY,isInside,nearCliff,outlines} from './terrain.js';
+import {floorY,isInside,nearCliff,outlines,mapScale,mapX,mapZ} from './terrain.js';
 import {cutFaces} from './chasms.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z);
@@ -56,15 +56,17 @@ export function landmarks(index,{root,Scenery,torches,theme}){
   if(index===0){
     // An overhead ore line, including its iron fishplates, suspended service
     // deck, trusses, sleepers and warm cage lamps over the lower track.
-    assembly(v(13.4,7.61,4),east,b=>{
+    const track=v(mapX(13.4),7.61,mapZ(4));
+    assembly(track,east,b=>{
       const wood=0x935338,iron=0x54465d;
       for(const side of [-.68,.68]){
-        b.box(0,0,side,30,.26,.3,wood);
-        b.box(0,.32,side,30,.1,.11,iron);
-        b.box(0,.38,side,30,.035,.13,0xb9a4a2);
+        b.box(0,0,side,30*mapScale,.26,.3,wood);
+        b.box(0,.32,side,30*mapScale,.1,.11,iron);
+        b.box(0,.38,side,30*mapScale,.035,.13,0xb9a4a2);
       }
-      for(let i=-28;i<29;i++)b.box(.52*i,.175,0,.30,.16,1.98,rgb(wood,range(.73,1.18)));
-      for(let j=-4;j<=4;j++){
+      const ties=Math.round(28*mapScale),supports=Math.round(4*mapScale);
+      for(let i=-ties;i<=ties;i++)b.box(.52*i,.175,0,.30,.16,1.98,rgb(wood,range(.73,1.18)));
+      for(let j=-supports;j<=supports;j++){
         const x=j*3.23;
         b.box(x,-.17,0,.29,.15,2.43,wood);
         for(const side of [-1,1]){
@@ -79,7 +81,7 @@ export function landmarks(index,{root,Scenery,torches,theme}){
         b.pillar(v(x,-.3,.98),v(x,-.57,.98),.027,.03,iron,5);
         b.pillar(v(x,-.64,.98),v(x,-1,.98),.125,.16,0xffdc76,6,1);
         for(const y of [-.62,-1])b.pillar(v(x,y,.98),v(x,y+.08,.98),.23,.118,0xcc7a40,6,.62);
-        beacon(12.41,6.8,x+4,0xff9b34,3.3,1);
+        beacon(track.x-.99,6.8,track.z+x,0xff9b34,3.3,1);
       }
     });
   }else if(index===1){
@@ -126,9 +128,9 @@ export function landmarks(index,{root,Scenery,torches,theme}){
         }
       });
     }
-    foundry(-.48,-1.1,13.07,Math.PI-.314,8.65);
-    foundry(25.54,2.29,1.67,east+.197,7.31);
-    foundry(-22.89,2.04,2.77,west-.415,6.31);
+    foundry(mapX(-.48),-1.1,mapZ(13.07),Math.PI-.314,8.65);
+    foundry(mapX(25.54),2.29,mapZ(1.67),east+.197,7.31);
+    foundry(mapX(-22.89),2.04,mapZ(2.77),west-.415,6.31);
   }else if(index===2){
     // Broad glowing caps. Twin underside ribs, lobed rims, vein markings and
     // corkscrew stems form a tier of canopies above the fern-covered slope.
@@ -169,7 +171,9 @@ export function landmarks(index,{root,Scenery,torches,theme}){
         }
       });
     }
-    garden(25.84,3.1,1.1,east);garden(-25.55,5.47,1.18,west);garden(.78,24.65,.95,Math.PI);
+    garden(mapX(25.84),mapZ(3.1),1.1,east);
+    garden(mapX(-25.55),mapZ(5.47),1.18,west);
+    garden(mapX(.78),mapZ(24.65),.95,Math.PI);
   }else if(index===3){
     // A suspended armillary sphere with a striped, faceted planet at its heart.
     const anchor=v(14.6,11.82,2.91);
@@ -199,8 +203,8 @@ export function landmarks(index,{root,Scenery,torches,theme}){
   }else if(index===4){
     // Overlapping ice curtains and a low, rippling band of polar light.
     assembly(v(0,0,0),0,b=>{
-      for(const s of [-1,1])for(let j=0;j<40;j++){
-        const z=range(-8,18),x=(20.75+.52*sin(z*.6))*s;
+      for(const s of [-1,1])for(let j=0;j<40*mapScale;j++){
+        const z=mapZ(range(-8,18)),x=(mapX(20.75)+.52*sin(z*.6))*s;
         const y=s<0?5.12:1.27;
         const a=v(x,y+range(7.9,10.31),z),c=v(x-1.6*s,y+range(5.92,7.2),z+.13);
         const r=range(.16,.61);
@@ -237,6 +241,7 @@ export function landmarks(index,{root,Scenery,torches,theme}){
         }`
     });
     const mesh=new T.Mesh(ribbons,aurora);mesh.frustumCulled=false;
+    mesh.scale.z=mapScale;mesh.position.z=mapZ(0);
     root.add(mesh);pieces.push(mesh);
     motions.push(t=>aurora.uniforms.time.value=t);
   }else if(index===5){
@@ -336,7 +341,7 @@ export function landmarks(index,{root,Scenery,torches,theme}){
   }else if(index===8){
     // Sandstone gallery with a winged sun carved into the lintel. The
     // keystones and fluted piers rise from ledges outside the walkable nave.
-    for(const sign of [-1,1])assembly(v(sign*19.2,sign>0?2.45:0,-5.4),east*sign,b=>{
+    for(const sign of [-1,1])assembly(v(mapX(sign*19.2),sign>0?2.45:0,mapZ(-5.4)),east*sign,b=>{
       for(const x of [-1.55,1.55]){
         b.pillar(v(x,-1,0),v(x,5.86,0),.84,.67,0xa5724c,14,.25);
         for(let i=0;i<10;i++){
@@ -413,7 +418,7 @@ function wallCarvings(index,b){
     for(let k=0;k<n;k++){
       const u=x+dx*(k+.5)*length/n,w=z+dz*(k+.5)*length/n;
       if(w<-.5&&Math.abs(u)<9||nearCliff(index,u,w,1.84))continue;
-      if(index===1&&((w>9&&Math.abs(u)<4.8)||(Math.abs(u)>15&&w<6.9&&w>-2.6)))continue;
+      if(index===1&&((w>mapZ(9)&&Math.abs(u)<mapX(4.8))||(Math.abs(u)>mapX(15)&&w<mapZ(6.9)&&w>mapZ(-2.6))))continue;
       const ground=floorY(index,u,w);
       const at=(s,y,d=.105)=>v(u+dx*s+dz*d,ground+y,w+dz*s-dx*d);
       const random=randomize(),y=1.73+random*1.13;

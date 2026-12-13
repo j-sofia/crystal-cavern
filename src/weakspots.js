@@ -152,7 +152,7 @@ export class WeakSpots{
     if(aim.inRange&&aim.node?.hp)this.target=aim.node;
     const n=this.target;
     if(!n||!n.hp||swap>0||n.growth<.9||n.puzzle&&!n.puzzle.ready||
-        Math.hypot(n.x-hero.x,n.z-hero.z)>5.4)return;
+        Math.hypot(n.x-hero.x,n.z-hero.z)>aim.reach+.5)return;
     if(!n.spot)n.spot={index:0,angle:bearing(n,hero),transition:1,point:new T.Vector3()};
     const w=n.spot;
     if(w.last===undefined||Math.abs(signed(w.last-w.angle))>.055||w.lastIndex!==w.index){

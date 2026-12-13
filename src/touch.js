@@ -29,7 +29,7 @@ export function touchControls(canvas,save,{look,press,release}){
       if(d>1){x/=d;y/=d;}
       if(d<.075)x=y=0;
       stick.firstElementChild.style.transform='translate('+x*r+'px,'+y*r+'px)';
-    }else if(p.id!=='touchDash'&&p.id!=='touchTrack'){
+    }else if(p.id!=='touchDash'){
       const k=save.sensitivity*.029/Math.min(innerWidth,innerHeight);
       const dx=e.clientX-p.x,dy=e.clientY-p.y;
       if(dx||dy)look(-dx*k,dy*k*(save.inverted?1:-1));

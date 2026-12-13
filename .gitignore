@@ -1,3 +1,37 @@
+# Build tools, SDK downloads, temporary Sites checkouts and test captures.
+# The standalone HTML and EXE at the repository root are release downloads.
 build/
+node_modules/
+*.WebView2/
+playwright-report/
+test-results/
+
+# Python environments and caches
+.venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+!.env.template
+.vs/
+.idea/
+.vscode/settings.json
+*.user
+*.suo
+
+# Editor, OS and diagnostic files
+*.log
+*.tmp
+*.swp
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store

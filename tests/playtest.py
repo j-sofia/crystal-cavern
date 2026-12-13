@@ -1,7 +1,7 @@
 """Exercise first-person controls, progression and saves in the packaged game."""
 from playwright.sync_api import expect
 
-from helpers import game, ready, seed, state, snapshot, mine, collected, open_cache, capture, vacuum, KEY
+from helpers import game, ready, seed, state, snapshot, mine, collected, open_cache, capture, vacuum, KEY, aim_arrow
 
 
 with game() as page:
@@ -20,7 +20,15 @@ with game() as page:
         expect(page.locator('#reticle.ready')).to_be_visible()
 
     def face_shopkeeper():
-        press('t')
+        page.evaluate("""() => {
+            const move=(x,y)=>document.dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y}));
+            move(-300,1500);
+            move(0,-600);
+        }""")
+        page.wait_for_function("""() => {
+            if(document.querySelector('#trader.aimed'))return true;
+            document.dispatchEvent(new MouseEvent('mousemove',{movementX:35}));
+        }""")
         expect(page.locator('#trader.aimed')).to_be_visible()
         expect(page.locator('#shopLabel')).to_have_text('Upgrades')
 
@@ -43,11 +51,10 @@ with game() as page:
         expect(page.locator('#sell.guiding')).to_be_visible()
         assert (bearing.get_attribute('style'), distance.inner_text()) == heading
         assert (pack.inner_text(), wallet.inner_text()) == before
-        page.keyboard.down('t')
+        aim_arrow(page, '#bearing', 0)
         page.keyboard.down('w')
         expect(page.locator('#sell.here')).to_be_visible()
         page.keyboard.up('w')
-        page.keyboard.up('t')
         expect(page.locator('#trader')).to_be_visible()
         if to_shopkeeper:
             face_shopkeeper()
@@ -124,7 +131,7 @@ with game() as page:
     capture(page, False)
     page.locator('.action[data-act=close]').click()
     capture(page, True)
-    for key in ('Tab', 'Enter'):
+    for key in ('Tab', 'Enter', 't'):
         press(key)
         page.evaluate('() => new Promise(resolve => requestAnimationFrame(resolve))')
         capture(page, True)
@@ -212,6 +219,9 @@ with game() as page:
     row('buy', 2).click()
     assert state(page)['levels'] == [1, 0, 1, 0, 0, 0]
     press('Escape')
+    page.wait_for_timeout(300)
+    expect(page.locator('#overlay')).to_be_hidden()
+    capture(page, True)
     print('Walk to tracked cache, dash lock and two counter upgrades passed', flush=True)
 
     seed(page, coins=100000000, smashes=4, count=495, value=495, levels=[5, 0, 4])
@@ -281,10 +291,21 @@ with game() as page:
     snapshot(page, 'small')
     print('Final seal, endless play, free return, camera settings, mute and reset passed', flush=True)
 
-    # Browsers that cannot grant pointer lock should still offer drag-to-look.
-    page.evaluate("document.getElementById('cave').requestPointerLock = undefined")
-    page.mouse.move(450, 270)
-    page.mouse.down(button='right')
-    turn_and_return()
-    page.mouse.up(button='right')
-    print('Mouse drag fallback passed', flush=True)
+    # A failed capture must not change the camera controls or block a retry.
+    capture(page, False)
+    for request in ('undefined', '() => Promise.reject(new Error("Denied"))'):
+        page.evaluate("() => { document.getElementById('cave').requestPointerLock = " + request + "; }")
+        page.mouse.move(450, 270)
+        page.mouse.down(button='right')
+        page.mouse.move(870, 270)
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(resolve))')
+        capture(page, False)
+        expect(aim).to_be_visible()
+        expect(aim).to_contain_text('Aquamarine')
+        hint = page.locator('#controls').evaluate("el => getComputedStyle(el, '::before').content")
+        assert 'drag' not in hint.lower() and 'arrows' not in hint.lower()
+        page.mouse.up(button='right')
+    page.evaluate("delete document.getElementById('cave').requestPointerLock")
+    with vacuum(page):
+        turn_and_return()
+    print('Capture failures leave aim unchanged and the next click restores mouse look', flush=True)

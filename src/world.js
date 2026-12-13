@@ -2,12 +2,11 @@ import * as T from 'three';
 import {random, cos, sin, TAU, attr, rgb, Billboards} from './graphics.js';
 import {caves} from './crystals.js';
 import {decorate,terrainShader} from './biomes.js';
-import {floorY,isInside,drapeBillboard,terrainGrid,outlines,isPit,nearCliff,shaftCenters,shaftShader} from './terrain.js';
+import {floorY,isInside,drapeBillboard,terrainGrid,outlines,isPit,nearCliff,shaftCenters,shaftShader,mapX,mapZ,mapScale,bounds} from './terrain.js';
 import {landmarks} from './landmarks.js';
 import {vault} from './vault.js';
 
 export const campX=-5.45,campZ=-3.79;
-export const bounds={x:25,zMin:-7.65,zMax:24};
 const v=(x,y,z)=>new T.Vector3(x,y,z);
 const up=v(0,1,0);
 
@@ -133,7 +132,10 @@ function caveMaterial(index,nodes,torches,geo) {
         vec3 d=miner-p;
         float ds=dot(d,d);
         lit+=vec3(1.,.69,.31)*max(0.,1.-ds/23.)/(1.+.23*ds)*(.24+.49*max(0.,dot(n,normalize(d))));
-        albedo+=mist*smoothstep(1.,6.,localY)*(.08+.21*max(0.,-n.y));
+        // Cool reflected skylight picks out the upper edges of dark rock
+        // against the distant cave. Keep the walkable floor and lamps clear.
+        float rim=1.-min(1.,abs(dot(n,view)));
+        albedo+=mist*smoothstep(.35,4.,localY)*(.08+.21*max(0.,-n.y)+.24*rim*rim);
         vcolor=mix((albedo+lit*(tint*1.7+.26))*clamp(1.1-(localY-1.)*.1,.67,1.),tint,emit);
         lum=emit;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
@@ -165,7 +167,7 @@ function caveMaterial(index,nodes,torches,geo) {
 export function createWorld(index,nodes){
   const theme=caves[index], rnd=random(4723+index*3251), between=(a,b)=>a+(b-a)*rnd();
   const g=new Scenery(),root=new T.Group(), torches=[],lamps=[],spores=[],props=[];
-  const shadow=new Billboards(root,'shadow',2100,true,-6);
+  const shadow=new Billboards(root,'shadow',Math.ceil(2100*mapScale),true,-6);
   const height=(x,z)=>floorY(index,x,z);
   drapeBillboard(shadow,index);
   const ink=(x,z,w,d,den=.7)=>shadow.add(x,.016+height(x,z),z,w,d,0x03051c,den);
@@ -207,9 +209,9 @@ export function createWorld(index,nodes){
     if((i+j)%2){g.face(a,d,c,col);g.face(c,b,a,col);}
     else{g.face(b,a,d,col);g.face(d,c,b,col);}
   }
-  for(let i=0;i<840;i++){
-    const x=between(-24.4,24.4),z=between(-8.4,23.8),s=between(.06,.61);
-    if(nearCliff(index,x,z,1.1*s))continue;
+  for(let i=0;i<840*mapScale*mapScale;i++){
+    const x=between(-bounds.x,bounds.x),z=between(bounds.zMin,bounds.zMax),s=between(.06,.61);
+    if(!isInside(index,x,z)||nearCliff(index,x,z,1.1*s))continue;
     const col=rgb(theme.ground,between(.82,1.2));
     const poly=[];
     for(let j=0;j<6;j++){
@@ -237,7 +239,8 @@ export function createWorld(index,nodes){
       const nx=j?dx:(dx+u)/dot,nz=j?dz:(dz+w)/dot;
       // The portal and the molten falls sit in recesses behind the rim.
       let deep=z< -6.9?5.6*Math.max(0,Math.min(1,4.14-Math.abs(x-.65))):0;
-      if(index===1&&((z>9&&Math.abs(x)<4.2)||(Math.abs(x)>15&&z<6.9&&z>-2.6)))deep=2.91;
+      if(index===1&&((z>mapZ(9)&&Math.abs(x)<mapX(4.2))||
+         (Math.abs(x)>mapX(15)&&z<mapZ(6.9)&&z>mapZ(-2.6))))deep=2.91*mapScale;
       const at=(d,y)=>v(x+nx*(d+deep),y,z+nz*(d+deep));
       const high=between(7.8,10.8);
       const strip=[at(.24,-.51),at(between(.17,.37),between(.7,1.36)),at(between(.19,.47),between(1.71,3.04)),
@@ -264,6 +267,7 @@ export function createWorld(index,nodes){
   }
   // Islands of rock at the edges of each gallery.
   const islands=[[-10.44,5.4,1.36],[-8.98,6.02,.88],[11.48,-1.86,1.09],[2.6,10.85,1.08],[-8.8,-7.62,1.06],[-1.12,-7.83,1.03]]
+    .map(([x,z,r])=>[mapX(x),mapZ(z),r])
     .filter(([x,z,r])=>isInside(index,x,z)&&(Math.abs(x)>1.8||index===6)&&open(x,z,r*1.31+.22));
   for(const [x,z,r] of islands){
     rock(x,-.07,z,r,r*1.63,r,rgb(theme.stone,.9),7,true);
@@ -307,13 +311,14 @@ export function createWorld(index,nodes){
   const timber=0x975537,metal=0x797187;
   // A curved narrow-gauge railway disappears into a braced tunnel.
   const rail=index===0||index===6;
+  const track=(x,z)=>v(mapX(x),0,mapZ(z));
   const path=new T.CatmullRomCurve3(index===6?
-    [v(.65,0,-12.3),v(.65,0,-6.8),v(-.7,0,-2),v(-1.4,0,3.2),v(-3.8,0,6.2),v(-11.5,0,7.2),v(-19,0,7.75)]:
-    [v(.65,0,-12.3),v(.65,0,-7.8),v(1.3,0,-5.15),v(4.7,0,-2.56),v(8.02,0,-.26),v(12.6,0,5.16),v(14,0,5.72),v(19,0,5.82)]);
-  const pts=rail?path.getSpacedPoints(56):[];
+    [v(.65,0,-12.3),v(.65,0,-6.8),v(-.7,0,-2),v(-1.4,0,3.2),track(-3.8,6.2),track(-11.5,7.2),track(-19,7.75)]:
+    [v(.65,0,-12.3),v(.65,0,-7.8),v(1.3,0,-5.15),v(4.7,0,-2.56),track(8.02,-.26),track(12.6,5.16),track(14,5.72),track(19,5.82)]);
+  const pts=rail?path.getSpacedPoints(Math.ceil(path.getLength()/.64)):[];
   let last;
   for(let i=0;i<pts.length;i++){
-    const p=pts[i], side=new T.Vector3().crossVectors(path.getTangentAt(i/56),up).normalize();
+    const p=pts[i], side=new T.Vector3().crossVectors(path.getTangentAt(i/(pts.length-1)),up).normalize();
     g.beam(p.clone().addScaledVector(side,-.9),p.clone().addScaledVector(side,.9),.255,.154,rgb(timber,between(.55,.86)));
     ink(p.x,p.z,2.59,1.74,.54);
     const next=[];
@@ -379,7 +384,8 @@ export function createWorld(index,nodes){
     }
     torches.push({x:.65,y:1.13,z:-10.39,col:rgb(0x3570ff,2.1),r:3.17});
   }
-  const posts=[[-7.76,2.39,.36],[9.3,index===0?-2.29:-3.05,-.03],[-12.4,9.3],[10.4,9.9,.62],[-3.29,11.48]];
+  const posts=[[-7.76,2.39,.36],[9.3,index===0?-2.29:-3.05,-.03],[-12.4,9.3],[10.4,9.9,.62],[-3.29,11.48]]
+    .map(([x,z,angle])=>[mapX(x),mapZ(z),angle]);
   if(rail||index===1)for(let [x,z] of posts)if(open(x,z,.74))post(x,z);
   if(rail)for(let [x,z,angle] of posts){
     if(!angle||!props.some(([X,Z])=>X===x&&Z===z))continue;
@@ -439,11 +445,12 @@ export function createWorld(index,nodes){
     }
   }
   // Small wild crystal seams and glowing clusters of cavern mushrooms.
-  for(let i=0;i<(index===0?97:index===2?84:index===3?39:0);i++){
-    let x=between(-21,21),z=between(-8,21);
-    if(i<21){x=between(-17.6,17.6);z=between(-8.3,-7.6);}
+  for(let i=0;i<mapScale**2*(index===0?97:index===2?84:index===3?39:0);i++){
+    let x=between(-bounds.x,bounds.x),z=between(bounds.zMin,bounds.zMax);
+    if(i<21){x=mapX(between(-17.6,17.6));z=between(-8.3,-7.6);}
     if(i===25){x=-6.9;z=4.71;}
     if(i===26){x=4.94;z=4.04;}
+    if(i>=21&&!isInside(index,x,z))continue;
     if(Math.hypot(x,z)<4.8||Math.hypot(x-campX,z-campZ)<2.55||nodes.some(n=>Math.hypot(n.x-x,n.z-z)<2)) continue;
     if(index>0&&z<-6.55&&Math.abs(x-.65)<2.6)continue;
     if(isPit(index,x,z,1)||nearCliff(index,x,z,1))continue;
@@ -471,8 +478,8 @@ export function createWorld(index,nodes){
   const special=[];
   if(index===1){
     // Basalt fissures with a narrow hot core and a darker scorched bank.
-    for(let i=0;i<29;i++){
-      const start=between(-22,20),depth=between(-7,19);
+    for(let i=0;i<29*mapScale**2;i++){
+      const start=mapX(between(-22,20)),depth=mapZ(between(-7,19));
       let a=v(start,.012,depth),yaw=rnd()*TAU;
       for(let j=0;j<between(7,19);j++){
         yaw+=between(-.92,.92);
@@ -490,9 +497,9 @@ export function createWorld(index,nodes){
     }
   }else if(index===2){
     // Jade ferns with folded leaves and long vines draped down the rock faces.
-    for(let i=0;i<188;i++){
-      let x=between(-22,22),z=between(-7,21);
-      if(Math.hypot(x,z)<3.4||!open(x,z,.72)||pts.some(p=>Math.hypot(x-p.x,z-p.z)<1.2))continue;
+    for(let i=0;i<188*mapScale**2;i++){
+      let x=mapX(between(-22,22)),z=mapZ(between(-7,21));
+      if(!isInside(index,x,z)||Math.hypot(x,z)<3.4||!open(x,z,.72)||pts.some(p=>Math.hypot(x-p.x,z-p.z)<1.2))continue;
       const size=between(.38,1.14);
       ink(x,z,size*2,size*1.7);
       for(let j=0;j<10;j++){
@@ -504,8 +511,8 @@ export function createWorld(index,nodes){
         g.face(l,t,c,0x36ba75,null,.51);g.face(c,t,q,0x68d884,null,.57);
       }
     }
-    for(let i=0;i<62;i++){
-      const x=between(-18,18),z=between(-8.92,-7.99);
+    for(let i=0;i<62*mapScale;i++){
+      const x=mapX(between(-18,18)),z=between(-8.92,-7.99);
       if(x> -1.6&&x<3.03)continue;
       let a=v(x,6,z);
       g.pillar(a,v(x,11.8,z-3.58),.055,.149,0x168a41,5,.36);

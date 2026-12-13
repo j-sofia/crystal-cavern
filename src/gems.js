@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {TAU,cos,sin,clamp,random,attr,rgb} from './graphics.js';
-import {constrain,isInside,pits,isPit,ledges} from './terrain.js';
+import {constrain,isInside,pits,isPit,ledges,mapX,mapZ,mapScale} from './terrain.js';
 import {inCone,SuctionBeam} from './suction.js';
 
 const max=7200;
@@ -69,7 +69,7 @@ export class GemField{
     this.fx=fx;this.items=[];this.rings=[]; this.air=[];
     this.mesh=cutGem();scene.add(this.mesh);this.beam=new SuctionBeam(scene);
     const rng=random(961);
-    for(let i=0;i<365;i++)this.air.push([rng()*42-21,rng()*3.8+.15,rng()*28-10,rng()*30,rng()*.04+.016]);
+    for(let i=0;i<365*mapScale;i++)this.air.push([mapX(rng()*46-23),rng()*3.8+.15,mapZ(rng()*31-8),rng()*30,rng()*.04+.016]);
   }
   clear(index=0,ground=()=>0){
     this.index=index;this.ground=ground;
@@ -164,13 +164,14 @@ export class GemField{
       q.age+=dt;
       if(q.age>q.life||(q.worth&&q.age>105))continue;
       const ready=q.worth&&free>0&&cone.active&&q.age>.18+.12*(q.delay||1);
-      // Only an existing pull can follow a closing inlet. Retest the same
-      // relative position against the current aim so turning still drops it.
-      const carry=ready&&q.pull&&moving&&
+      // Loose gems must enter the visible beam. Only a gem in flight gets
+      // the wider margin, including when the inlet moves toward it mid-step.
+      const holding=q.pull>0;
+      const carry=ready&&holding&&moving&&
         (q.x-last.x)*mx+(q.y-last.y)*my+(q.z-last.z)*mz>0&&
         (q.x-origin.x)**2+(q.y-origin.y)**2+(q.z-origin.z)**2<=cone.range**2&&
-        inCone(cone,q.x+mx,q.z+mz,q.y+my);
-      if(carry||ready&&inCone(cone,q.x,q.z,q.y)){
+        inCone(cone,q.x+mx,q.z+mz,q.y+my,true);
+      if(ready&&(carry||inCone(cone,q.x,q.z,q.y,holding))){
         const source=carry?last:origin;
         const x=source.x-q.x,y=source.y-q.y,z=source.z-q.z;
         const d=Math.hypot(x,y,z);

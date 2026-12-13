@@ -16,8 +16,26 @@ const themes = [
 const random = (a, b) => a + (b - a) * Math.random()
 const transpose = (f, semitones) => f * 2 ** (semitones / 12)
 
+export const volumeLabels = {
+  master:'Master', vacuum:'Vacuum', mining:'Mining', pickups:'Gem pickups',
+  movement:'Movement', music:'Music', ambience:'Cave ambience', rewards:'Rewards', menus:'Menus'
+}
+export function volumes(saved) {
+  return Object.fromEntries(Object.keys(volumeLabels).map(id => {
+    const n = saved?.[id]
+    return [id, Number.isInteger(n) ? Math.max(0, Math.min(100, n)) : id === 'vacuum' ? 60 : 100]
+  }))
+}
+const sounds = {
+  swing:'mining', hit:'mining', break:'mining', shield:'mining', crack:'mining', critical:'mining',
+  collect:'pickups', step:'movement', wall:'movement', jump:'movement', land:'movement',
+  dash:'movement', slide:'movement', full:'rewards', sell:'rewards', upgrade:'rewards',
+  unlock:'rewards', win:'rewards', resonance:'rewards', seal:'rewards', travel:'rewards'
+}
+
 export class Sound {
   constructor() {
+    this.levels = volumes()
     this.muted = this.paused = false
     this.lastCollect = this.lastStep = this.lastBreak = this.lastHit = this.lastShield = -Infinity
     this.motorState = 0
@@ -49,9 +67,19 @@ export class Sound {
     const ctx = this.ctx = new AudioContext()
     this.master = ctx.createGain()
     this.master.gain.value = 0
-    this.master.connect(ctx.destination)
+    // Individual sounds feed both the room and dry mix. Master controls
+    // their combined output, including any echo already in the cave.
+    this.channels = {master:ctx.createGain()}
+    this.master.connect(this.channels.master).connect(ctx.destination)
     this.bus = ctx.createGain()
     this.bus.connect(this.master)
+    for (const [id, level] of Object.entries(this.levels)) {
+      if (id !== 'master') {
+        this.channels[id] = ctx.createGain()
+        this.channels[id].connect(this.bus)
+      }
+      this.channels[id].gain.value = level / 100
+    }
 
     const rate = ctx.sampleRate
     this.noise = ctx.createBuffer(1, rate, rate)
@@ -73,6 +101,26 @@ export class Sound {
     wet.gain.value = 0.28
     this.bus.connect(damp).connect(room).connect(wet).connect(this.master)
     this.sync()
+  }
+
+  setVolumes(levels) {
+    this.levels = levels
+    if (!this.channels || this.failed) return
+    for (const [id, level] of Object.entries(levels)) {
+      this.channels[id].gain.setTargetAtTime(level / 100, this.ctx.currentTime, .012)
+    }
+  }
+
+  preview(id) {
+    if (this.muted || this.paused) return
+    if (id === 'vacuum') {
+      this.setVacuum(true)
+      clearTimeout(this.previewTimer)
+      this.previewTimer = setTimeout(() => this.setVacuum(false), 550)
+    } else {
+      const sample = {master:'click', menus:'click', movement:'jump', mining:'hit', pickups:'collect', rewards:'sell'}
+      if (sample[id]) this.play(sample[id])
+    }
   }
 
   setMuted(value) {
@@ -107,7 +155,7 @@ export class Sound {
       tone.Q.value = 1.2
       this.grit = ctx.createGain()
       this.grit.gain.value = 0
-      source.connect(tone).connect(this.grit).connect(this.bus)
+      source.connect(tone).connect(this.grit).connect(this.channels.movement)
       source.start()
     }
     this.grit.gain.setTargetAtTime(skid * .085, ctx.currentTime, .022)
@@ -119,7 +167,7 @@ export class Sound {
     const ctx = this.ctx
     const output = ctx.createGain()
     output.gain.value = 0
-    output.connect(this.bus)
+    output.connect(this.channels.vacuum)
     const oscillator = (shape, hz, volume) => {
       const source = ctx.createOscillator()
       const level = ctx.createGain()
@@ -155,6 +203,10 @@ export class Sound {
   }
 
   setVacuum(active, boosted = false) {
+    if (!active && this.previewTimer) {
+      clearTimeout(this.previewTimer)
+      this.previewTimer = null
+    }
     const state = active && !this.paused ? (boosted ? 2 : 1) : 0
     if (!this.ctx || this.failed || state === this.motorState) return
     if (!this.motor) this.createMotor()
@@ -202,7 +254,7 @@ export class Sound {
     gain.setValueAtTime(0, t)
     gain.linearRampToValueAtTime(volume, t + attack)
     gain.exponentialRampToValueAtTime(0.00001, t + duration)
-    envelope.connect(this.bus)
+    envelope.connect(this.output)
     const noise = type === 'noise'
     const source = noise ? ctx.createBufferSource() : ctx.createOscillator()
     const tone = noise ? ctx.createBiquadFilter() : source
@@ -232,6 +284,7 @@ export class Sound {
   music() {
     const t = this.ctx.currentTime
     if (t < this.nextBar) return
+    this.output = this.channels.music
     const [root, , chords] = this.theme
     const chord = chords[this.bar % chords.length]
     for (const offset of chord) {
@@ -252,6 +305,7 @@ export class Sound {
 
   // A location-specific sound drifts in between bars, well below the tools.
   ambience(t, root) {
+    this.output = this.channels.ambience
     const start = t + random(.13, .62)
     switch (this.cave) {
       case 0: // Water drops
@@ -310,6 +364,7 @@ export class Sound {
   play(event, amount = 1) {
     if (!this.ctx || this.failed || this.muted || this.paused || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime
+    this.output = this.channels[sounds[event] || 'menus']
     const run = (steps, spacing, volume, length = 0.8) => {
       steps.forEach((step, i) => this.bell(t + i * spacing, this.pitch(step), length, volume))
     }
@@ -389,6 +444,17 @@ export class Sound {
       case 'jump':
         this.voice(t, 360, .14, .08, 'noise', 160)
         break
+      case 'wall': {
+        // A firm boot strike, two scattering stone chips and a rising rush of air.
+        const pitch = random(.95, 1.05)
+        this.voice(t, 258 * pitch, .22, .185, 'triangle', 79)
+        this.voice(t, 1760, .135, .245, 'noise', 490)
+        this.voice(t + .014, 3260 * pitch, .084, .153, 'noise', 1120)
+        this.voice(t + .039, 2340 * pitch, .102, .119, 'noise', 780)
+        this.voice(t + .023, 384, .34, .205, 'noise', 2840, .068)
+        this.voice(t + .034, 298 * pitch, .245, .066, 'sine', 754 * pitch, .046)
+        break
+      }
       case 'land':
         this.lastStep = t
         this.voice(t, random(130, 149), .24, .137 * amount, 'sine', 48)

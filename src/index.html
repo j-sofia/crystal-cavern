@@ -43,7 +43,7 @@
   </div>
   <div id="health" hidden><span></span><div class="meter"><div></div></div><small></small></div>
   <div id="clue" hidden><span></span><div class="meter"><div></div></div></div>
-  <button id="tracker" title="Stop tracking" hidden><em></em><span></span><kbd>T</kbd></button>
+  <button id="tracker" title="Stop tracking" hidden><em></em><span></span><kbd>Q</kbd></button>
   <div class="prompt" id="trader" hidden><kbd>E</kbd><strong></strong><small></small></div>
   <div class="prompt" id="lift" hidden><kbd>M</kbd> Choose a cave</div>
   <div id="gain"></div><div id="floaters"></div>
@@ -64,10 +64,9 @@
     <div id="stick" aria-label="Move"><div></div></div>
     <button id="touchMine" aria-label="Mine" data-icon="pick"></button>
     <button id="touchVac" aria-label="Vacuum" data-icon="vac"></button>
-    <button id="touchJump" aria-label="Jump, hold to bunnyhop" data-icon="jump"></button>
+    <button id="touchJump" aria-label="Jump, tap again on landing to bunnyhop" data-icon="jump"></button>
     <button id="touchSlide" aria-label="Slide" data-icon="slide"></button>
     <button id="touchDash" aria-label="Dash" data-icon="dash"></button>
-    <button id="touchTrack" aria-label="Face goal" data-icon="target"></button>
   </div>
   <div id="toast" role="status" hidden></div>
 </div>
@@ -75,6 +74,7 @@
   <div id="rescue"><div id="seconds">3</div><strong>Returning to the entrance</strong>
     <span>Your gems are safe</span></div>
 </div>
+<main id="titleScreen" aria-label="Crystal Cavern main menu"></main>
 <div id="overlay" hidden><section role="dialog" aria-modal="true" aria-labelledby="headline" id="modal"></section></div>
 <div id="curtain"></div>
 <div id="loading">Crystal Cavern<small>Lighting the lanterns…</small></div>

@@ -66,22 +66,39 @@ function sleeve(scene,lit) {
 // metal takes a new color with each upgrade while the leather grip stays put.
 function makeBlade(hand,lit) {
   const blade=joint(hand,0,.396,0),m=build(blade,lit);
-  const rows=[
+  const profile=[
     [-.284,-.117,.001,.001],[-.221,-.044,.027,.023],[-.149,-.004,.042,.036],
     [-.082,.006,.052,.041],[0,.006,.059,.045],
     [.082,.006,.052,.041],[.149,-.004,.042,.036],[.221,-.044,.027,.023],[.267,-.104,.004,.005]
-  ].map(([x,y,h,w])=>[
+  ];
+  // Interpolate the forged curve along the blade. Separate strips keep the
+  // cutting bevels crisp while sharing normals all the way out to each tip.
+  const sections=[];
+  for(let i=0;i<profile.length-1;i++){
+    const a=profile[Math.max(0,i-1)],b=profile[i],c=profile[i+1],d=profile[Math.min(i+2,profile.length-1)];
+    for(let j=0;j<4;j++){
+      const t=j/4;
+      sections.push(b.map((v,k)=>{
+        const from=(c[k]-a[k])*.5,to=(d[k]-v)*.5;
+        return v+t*(from+t*(3*(c[k]-v)-2*from-to+t*(2*(v-c[k])+from+to)));
+      }));
+    }
+  }
+  sections.push(profile.at(-1));
+  const rows=sections.map(([x,y,h,w])=>[
     [x,y+h,0],[x,y+.71*h,w*.76],[x,y+.53*h,w],
     [x,y-.21*h,w],[x,y-.68*h,w*.71],[x,y-h,0],
     [x,y-.68*h,-w*.71],[x,y-.21*h,-w],[x,y+.53*h,-w],[x,y+.71*h,-w*.76]
   ]);
   const facets=[0,0,1,2,1,1,2,1,0,0].map((shade,edge)=>{
-    const a=[],next=(edge+1)%10;
-    for(let i=1;i<rows.length;i++){
-      const l=rows[i-1],r=rows[i];
-      a.push(...l[edge],...l[next],...r[edge],...r[edge],...l[next],...r[next]);
+    const a=[],indices=[],next=(edge+1)%10;
+    for(let i=0;i<rows.length;i++){
+      const j=i*2;
+      a.push(...rows[i][edge],...rows[i][next]);
+      if(i)indices.push(j-2,j-1,j,j,j-1,j+1);
     }
     const g=new T.BufferGeometry();
+    g.setIndex(indices);
     g.setAttribute('position',new T.Float32BufferAttribute(a,3));
     const [start,end]=m.add(g,bladeTiers[0][shade],0,0,0);
     return {start,end,shade};
@@ -274,6 +291,7 @@ export function createViewmodel(){
     turn=0,tilt=0,reflectionColor=cyan,reflectionStrength=.4,steady=false,aspect=innerWidth/innerHeight}={}){
     if(camera.aspect!==aspect){camera.aspect=aspect;camera.updateProjectionMatrix();}
     equip(level);
+    pick.scale.y=1+.008*level;
     const k=1-Math.exp(-dt*10);
     bounceLight.color.lerp(reflection.setHex(reflectionColor),k);
     bounceLight.intensity+=(reflectionStrength-bounceLight.intensity)*k;

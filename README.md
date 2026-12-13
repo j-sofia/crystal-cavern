@@ -1,143 +1,168 @@
-# Crystal Cavern | First Person
+<img src="tools/icon.svg" align="right" width="88" alt="">
 
-Double-click **Crystal Cavern.exe** on 64-bit Windows to play offline. It uses the installed Microsoft Edge WebView2 Runtime. You can move the executable on its own. **Crystal Cavern.html** also runs offline in Edge or Chrome. Both editions require WebGL 2 and keep separate local saves.
+# Crystal Cavern
 
-![First-person view of the aquamarine vein in Glimmer Grotto](docs/gameplay.png)
+A first-person mining game set in ten glowing caves. Shatter towering crystals, chase hundreds of loose gems with a vacuum, and trade your haul for gear. Each cave has a relic to crack, from a locked cache to a clockwork safe.
 
-## Your first haul
+**[Play online](https://crystal-cavern-mines.qdqd.chatgpt.site/)** · [Download for Windows x64](Crystal%20Cavern.exe?raw=true) · [Download offline HTML](Crystal%20Cavern.html?raw=true)
 
-1. Aim at the bright glint on the blue crystal and **hold left mouse**. Each strike lands on the downswing. A direct hit on the glint deals double damage and moves it around the deposit. Ordinary strikes leave it in place.
-2. **Hold right mouse** to lower the pickaxe and draw the vacuum. Aim down at loose gems and keep pulling until they reach the nozzle. Walk into the stream to collect them faster. Releasing the button or turning away drops gems that are still in flight.
-3. **Walk to the shop** using its arrow and distance on the HUD. Press **E** near the stall for a quick sale. Aim at the shopkeeper and press **E** to sell and open upgrades in one step. An empty pack works too. Away from the stall, E does nothing.
-4. Leave the stall and **press T** to face a locked cache. Walk toward it with **W**. When the dash hint appears, release W, press **Shift** to knock the lock off, then hold left mouse to break the wood.
-5. **Press J** for the cave’s three goals. Earn its seal and use **M** to open the next cave.
+![A pickaxe and a glowing aquamarine vein beside the mine tracks in Glimmer Grotto](docs/gameplay.png)
 
-## Sliding and bunnyhopping
+[First seal](#your-first-seal) · [Controls](#controls) · [Equipment](#equipment) · [Cave guide](#cave-guide) · [Saves](#saves) · [Development](#development) · [License](#license)
 
-Break the first blue crystal to make a clear path. Hold **W**, tap **C** to slide, then hold **Space** just as you cross the tracks. Each hop carries your speed into the next one. The meter below the minimap shows your speed in metres per second and counts your hops.
+## Start playing
 
-- **Steer in the air.** Hold W and turn with the mouse, or use A and D to curve around rocks. Release the movement keys to look around without changing your flight path. Press the opposite direction to brake.
-- **Time your jumps.** Hold Space to bounce automatically, or tap it just before or just after you touch down. Release Space and land to end a chain.
-- **Slide on landing.** Tap C in the air to prepare a slide. Jump out of it to carry the speed forward. Holding Space through the landing gives you a short slide and then another hop.
-- **Wall jump.** While airborne beside a cave wall, cliff, tall deposit or mineshaft wall, tap jump again to kick up and away. Your sideways momentum carries through. Land or reach a different face before the next kick. Hold jump for ordinary bunnyhops.
-- **Chain a dash.** Press Shift, tap C during the dash, then jump out of the slide. You can also dash in midair to change direction. A locked cache still needs a dash to open.
+- **Online** — Open the [game](https://crystal-cavern-mines.qdqd.chatgpt.site/) and choose **New game**. No sign-in required.
+- **Windows** — Run `Crystal Cavern.exe` on 64-bit Windows with Microsoft Edge WebView2 Runtime installed.
+- **Offline browser** — Save `Crystal Cavern.html` and open it in Chrome or Edge. The whole game fits in that file.
 
-Choose **Steady view** in the pause menu to turn off camera tilt, speed lines and field-of-view changes. The camera still drops when you slide and rises when you jump.
+All three editions need WebGL 2. Each keeps its own local saves.
 
-## Hills, cliffs and mineshafts
+## Your first seal
 
-The round map turns with you. Contours show changes in height. Colored diamonds mark deposits, gold hexagons mark relics, and the striped roof marks the trader. Pale dots are loose gems. An orange ring with downward arrows marks an open shaft.
+The door to Ember Depths needs **Glimmer Grotto’s seal and 2,400 coins**. The seal has three goals. Break one locked cache, mine one Rose quartz deposit, and pack 900 gems.
 
-Follow a slope around the end of a cliff to reach the upper ledge. You can walk off a cliff and land safely below it. At an open shaft, jump from the rim and dash in the air to cross. If you slip in, you still control your fall. Tap jump near the inside wall to kick yourself out, then dash toward the rim if needed. Once you drop **five meters** below the lip, a **three-second countdown** returns you to the entrance. Your gems, gear, coins and mining progress stay with you. The trial clock keeps running during the countdown.
+1. **Break the blue crystal.** Click inside the cave to look around. Hold left mouse to swing. Hit the bright glint for double damage, then follow it to its new position.
+2. **Sweep up the gems.** Aim down and hold right mouse. Gems must enter the visible cone first. Once caught, they can drift 14° beyond either edge while you turn. Release the vacuum to use your pick again.
+3. **Sell your first load.** Press **H** and follow the lights to the stall. Press **E** nearby to sell. Aim at the shopkeeper first to open upgrades in the same visit.
+4. **Crack the cache.** Press **1** and follow the gold marker. Face the lock, dash into it with **Shift**, then smash the wood.
+5. **Find Rose quartz.** Press **2** to track the pink rosette. Keep mining and selling until **J** shows all three goals complete. Open **M** to pay the entry fee and travel.
 
-![An open shaft and the track to the lift in Glimmer Grotto](docs/shaft.png)
+> **Why does the first seal need 900 gems if my pack holds 500?** The journal counts every gem you pack in that cave. Selling makes room and keeps your progress. You can earn the seal with the starter pack.
 
-## Finding your way
-
-The three quest rows show current progress. Press **1** to track the relic, **2** for rare deposits, or **3** for loose gems. If no gems are on the ground, the third quest points to a mineral deposit. Press the selected number again to stop tracking. A gold exclamation point floats above your current target. When your backpack fills, the marker moves to the shop until you sell.
-
-![A single quest marker above the selected cache](docs/tracking.png)
-
-Press **Q** to follow a trail of gold lights to the nearest unfinished objective. The arrow shows the direction to turn and the number shows the distance in metres. **T** turns you toward the target. Keep **T** held and use **A** or **D** to circle a relic while keeping it in sight.
-
-Press **H** to show or hide the shop trail. You control the camera. Hold **T** and walk forward to follow the turns, then tap **T** near the counter to face the shopkeeper.
-
-![The shopkeeper and the combined sale and upgrade prompt](docs/shopkeeper.png)
+| [Sweep the pile](docs/vacuum.png) | [Trade at the stall](docs/shopkeeper.png) |
+| --- | --- |
+| ![Loose gems streaming into the vacuum](docs/vacuum.png) | ![The shopkeeper offering to sell gems and open upgrades](docs/shopkeeper.png) |
 
 ## Controls
 
-Open **Esc → Key bindings** to set a primary and secondary input for each action. Select a slot and press a key or mouse button. If it’s already assigned, you can swap the two inputs or cancel. **Backspace** clears a slot, and **Esc** cancels the edit. Changes save automatically. **Reset controls** restores the defaults without affecting your expedition.
-
-![Two editable input slots per action](docs/controls.png)
-
-| Action | Input |
+| Action | Default input |
 | --- | --- |
-| Look around | Click inside the cave, then move the mouse. Arrow keys also work. |
-| Walk and strafe | WASD |
-| Swing the pickaxe | Left mouse or F. Hold for repeated swings. |
-| Vacuum | Hold right mouse and aim until gems reach the nozzle |
-| Jump, wall jump or bunnyhop | Tap Space to jump, tap again near a wall to push off, or hold to chain hops |
-| Slide | C or Mouse Forward, on the ground or in the air |
-| Dash | Shift or middle mouse, with a movement direction or straight ahead |
-| Sell nearby, or sell and open upgrades when aiming at the shopkeeper | E |
-| Shop trail | H |
-| Cave map | M |
-| Field guide, goals and time trials | J |
-| Toggle target tracker | Q |
-| Face a target or keep it centred while circling | Tap or hold T |
-| Track a specific goal | 1, 2 or 3 |
-| Pause and adjust the camera | Esc or P |
-| Toggle sound | B |
-| Fullscreen | F11 |
+| Move and look | **WASD** to move, mouse or arrow keys to look |
+| Mine | Hold **Left mouse** or **F** |
+| Vacuum | Hold **Right mouse** and aim |
+| Jump, wall jump, bunnyhop | Tap **Space** for each jump |
+| Slide | **C** or **Mouse Forward** |
+| Dash | **Shift** or **Middle mouse** |
+| Sell or upgrade | **E** near the stall |
+| Show the shop trail | **H** |
+| Track the next unfinished goal | **Q** |
+| Track relics, rare ore, or gems | **1**, **2**, or **3** respectively |
+| Journal and time trials | **J** |
+| Cave map and travel | **M** |
+| Pause or close the current window | **Esc** or **P** |
+| Mute or toggle fullscreen | **B** to mute, **F11** for fullscreen |
 
-Mouse Forward is the side button that goes forward in browser history. Either Shift key works for dash. Esc always works as a pause or cancel shortcut.
+Choose **Key bindings** in Settings or the pause menu to set two inputs per action. **Backspace** clears a binding and **Esc** cancels an edit. [See the controls screen](docs/controls.png).
 
-The pause menu lets you change field of view and sensitivity, invert vertical look, hide the minimap, or switch from head bob to a steady camera. If the browser blocks mouse capture, drag with a mouse button held or use the arrow keys. The pointer stays captured during play. Press **Esc** to pause and use menus.
+<details>
+<summary><strong>Movement, navigation, and mineshafts</strong></summary>
 
-### Touchscreens
+- **Build speed.** Slide downhill, jump out of the slide, then tap jump again on each landing. Tap slide in midair to skid on landing. The meter below the minimap shows speed and hop count.
+- **Cross a shaft.** Jump from the rim and dash in midair. If you slip, tap jump beside the wall to kick back out. Falling five meters triggers a three-second return to the entrance. You keep your haul, but the trial clock keeps running.
+- **Read the map.** Diamonds mark deposits, hexagons mark relics, pale dots mark loose gems, and orange rings mark shafts. Look for the striped roof to sell.
+- **Follow a trail.** The automatic tracker prioritizes relics, then rare ore, then gems. Press a numbered goal again to stop tracking. When your pack fills, the gold marker points to the shop.
 
-Drag the left stick to move. Swipe the cave to look around. Hold the pick or vacuum button and drag to aim as you work. The tools share one hand. Release the vacuum before swinging. Tap Shop to show a route. Tap Sell near the stall for a quick sale. Face the shopkeeper and tap Upgrades to sell and browse equipment. Tap slide, then hold jump to bunnyhop. Tap jump again near a wall to kick off it. Drag either button to steer with your thumb. Tap a quest row to select a goal. Tap the double arrow to dash. Tap the target button to face a goal, or hold it while moving sideways to circle a relic. Tap the gold tracker to hide it. Tap the objective below the cave name to open the field guide.
+[Quest marker](docs/tracking.png) · [Open mineshaft](docs/shaft.png)
+
+</details>
+
+<details>
+<summary><strong>Touch controls, camera, and audio</strong></summary>
+
+Drag the left stick to move. Swipe the cave to look around, or drag a held tool button to aim. Tap the double arrow to dash. Tap a quest to track it or **Shop** to find the stall. At the counter, face the shopkeeper and tap **Upgrades**.
+
+In Settings or the pause menu, adjust sensitivity and field of view, invert vertical look, hide the minimap, or select **Steady view** to reduce camera motion.
+
+**Volume** has a master slider and separate controls for vacuum, mining, gem pickups, movement, music, cave ambience, rewards, and menus. The vacuum starts at 60%. Muting preserves the mix.
+
+</details>
 
 ## Equipment
 
-The six equipment tracks offer 59 purchases. The pickaxe increases damage, the backpack carries more gems, and the vacuum widens from 44° to 88° while its reach grows from 7 to 18 metres. Trail boots increase walking speed and shorten dash recovery. Grip gloves speed up swings. The jeweler’s lens increases every sale.
+Spend coins on **59 permanent upgrades** across six equipment tracks.
 
-Every fifth smash triggers **Prism Surge**. An extra ordinary crystal breaks if one is available. For six seconds the vacuum gains another 16° of width and 28% more reach. Keep aiming to collect the extra gems. Loose gems last 105 seconds. If your pack fills, sell, then return to collect the rest.
+| Equipment | Upgrades | What changes |
+| --- | ---: | --- |
+| Pickaxe | 13 | More damage and 10 cm more reach per upgrade, from 4.9 to 6.2 m |
+| Backpack | 10 | Capacity grows from 500 to 4,450 gems |
+| Vacuum | 11 | Cone widens from 44° to 88° and reaches from 7 to 18 m |
+| Trail boots | 8 | Faster movement and shorter dash cooldowns |
+| Grip gloves | 8 | Up to 64% faster swings |
+| Jeweler’s lens | 9 | Up to 50% more coins per sale |
 
-![Aimed suction drawing loose aquamarine into the nozzle](docs/vacuum.png)
+**Prism Surge** triggers every fifth smash. A nearby mineral deposit shatters if one is in range. For six seconds, the vacuum gains 16° of width and 28% more reach. Loose gems last 105 seconds, so you have time to sell and come back.
 
-## Earning seals
+Gems keep the value of the cave where you mined them. Selling in a deeper cave pays the same amount. The jeweler’s lens bonus applies when you sell.
 
-Each cave has three cumulative goals. Break its special relics, mine the rare mineral, and vacuum the required number of gems. Your field guide tracks all three across sales and visits. Earn the seal and pay the next cave’s entry fee once. After that, travel there is free.
+## Cave guide
 
-| Cave | Cost | Rare mineral | Relic challenge |
+Each cave contains 20 mineral deposits, including five rare veins, plus four relics. Earn its seal to unlock the next cave. Entry fees are one-time purchases. You can keep exploring after the tenth seal.
+
+[Browse all 30 ore appearances](docs/ores.png). Look for the copper Sunstone wheel in Clockwork Mine and three forms of Rose quartz across the expedition.
+
+<details>
+<summary><strong>All ten caves, entry fees, rare minerals, and relic solutions</strong></summary>
+
+| Cave | Coins to enter | Rare mineral | How to break the relic |
 | --- | ---: | --- | --- |
-| Glimmer Grotto | Free | Rose quartz | Dash into the cache, then smash the wood. |
-| Ember Depths | 2,400 | Amethyst | Vacuum heat out of a forge vent and strike before it reheats. |
-| Jade Hollow | 11,500 | Sunstone | Circle a briar pod and strike from alternating sides. |
-| Astral Vault | 48,000 | Star prism | Time your blows to the green pulse of a star dial. |
-| Frostfall Rift | 155,000 | Aurorite | Dash into the ice and hit the exposed fossil. Repeat for each layer. |
-| Sunken Reef | 405,000 | Sea pearl | Vacuum the shell fully open, release, then strike while it’s more than halfway open. Repeat as it closes. |
-| Clockwork Mine | 1,000,000 | Golden topaz | Follow the rotating gold arc and strike each bolt from inside it. |
-| Thunder Peaks | 2,450,000 | Stormglass | Dash into the coil on green and break it while grounded. |
-| Echo Ruins | 5,300,000 | Runestone | Repeat each mask’s pick, dash and suction sequence in order. |
-| Heart of Night | 11,500,000 | Novalite | Dash through the chains, vacuum away the veil and strike from the marked side. |
+| Glimmer Grotto | Free | Rose quartz | Dash into the cache lock, then smash the wood. |
+| Ember Depths | 2,400 | Amethyst | Vacuum heat from the forge vent. Strike before it reheats. |
+| Jade Hollow | 11,500 | Sunstone | Circle the briar pod and hit each layer from the marked side. |
+| Astral Vault | 48,000 | Star prism | Strike the star dial during its green pulse. Early hits reset the pulse. |
+| Frostfall Rift | 155,000 | Aurorite | Dash through the ice, then hit the fossil. Repeat for each layer. |
+| Sunken Reef | 405,000 | Sea pearl | Vacuum the clam fully open. Release and strike while it stays above half. |
+| Clockwork Mine | 1,000,000 | Golden topaz | Follow the rotating arc and strike each bolt from inside it. |
+| Thunder Peaks | 2,450,000 | Stormglass | Dash into the coil on green, then smash it while grounded. |
+| Echo Ruins | 5,300,000 | Runestone | Follow the underlined move on each mask, then smash the unsealed totem. |
+| Heart of Night | 11,500,000 | Novalite | Dash through the chains, vacuum the veil, then strike from the glowing side. Repeat three times. |
 
-Earn the tenth seal to finish the expedition. You can keep exploring after the ending.
+</details>
 
-## Time trials
-
-Press **J** in a cleared cave to start an optional race with its own three targets. Starting a trial refreshes the cave, removing loose gems and restoring breakable objects. Your packed gems, coins and equipment stay with you. Each cave has its own gold target. Finish within 150% of that time for silver, or finish at any pace for bronze. The cave map shows your best times. Open **J** to end a run early. Travelling or closing the game ends an unfinished trial.
+**Time trials** unlock when you earn a seal. Press **J** to see the gold and silver times and start a fresh run. Starting restores deposits and clears loose gems, so vacuum any leftovers first. Only elapsed time determines your medal. Silver allows 40% longer than gold, and every other finish earns bronze. Check **M** for personal bests.
 
 ## Saves
 
-The first-person edition reads existing Crystal Cavern saves. Keep using the Windows edition or the same browser profile and HTML file location to continue a previous game. The game saves progress automatically, including cave objectives, equipment, settings and best times. Loose gems and partly broken objects reset on travel or exit. The Windows edition uses the WebView2 profile under `%LOCALAPPDATA%\Crystal Cavern\UserData`. Browser saves depend on the profile and the HTML file location. Press Esc and choose **Reset progress** to erase the current save after confirmation.
+**Continue** opens your most recent expedition. **Save slots** lets you switch between three independent games. Each saves your coins, packed gems, upgrades, cave progress, settings, and best times automatically.
 
-## Building and testing
+- Traveling or leaving for the main menu resets loose gems, damaged deposits, and unfinished trials. You return at the cave entrance.
+- Windows stores saves under `%LOCALAPPDATA%\Crystal Cavern\UserData`. Browser saves belong to the current browser profile and site or file location.
+- Older single saves appear in Slot 1. If an old backpack holds more than its current limit, sell the full haul to make room.
 
-To rebuild from a fresh checkout on Windows x64, use Python 3.12 with FontTools and Brotli installed. Run the following from the project directory.
+## Development
+
+The game uses JavaScript, Three.js, WebGL 2, and the Web Audio API. Python and esbuild bundle the game into one HTML file. A C# launcher embeds that file and runs it in WebView2 on Windows.
+
+### Build from source
+
+From the repository root on Windows x64, use Python 3.12 and the .NET Framework 4.x C# compiler.
 
 ```powershell
+python -m pip install fonttools brotli
 python tools/deps.py
 python tools/build.py
 python tools/windows.py
 ```
 
-The dependency script downloads Three.js, esbuild and the fonts. The HTML builder uses the vendored graphics library and fonts. The desktop builder uses the .NET Framework C# compiler and downloads a checksum-verified WebView2 SDK if needed. Only the build process needs network access. The icon can be rebuilt from the SVG with `python tools/icon.py`.
+The first setup downloads esbuild and refreshes the vendored Three.js and font files. The Windows packager downloads and verifies the WebView2 SDK on first use. For a browser-only build, stop after `tools/build.py`.
 
-Tests use Python Playwright and Chrome in isolated profiles.
+After editing [the game source](src/), rerun the last two commands. The root HTML and EXE are tracked downloads. Temporary bundles, test captures, and SDK files stay in `build/`.
 
-- `python tests/mechanics.py` checks movement at different frame rates, the camera, line of sight, route finding, suction, puzzle rules, upgrades, saves and progression gates.
-- `python tests/movement.py` checks manual and automatic bunnyhops, air steering, chained slides, dash recovery and pausing in midair.
-- `python tests/falls.py` measures the five-meter fall and three-second return in two caves, checks pausing and mouse capture, and tests a wall jump and a dash-jump across the first shaft.
-- `python tests/glint.py` verifies that only a direct glint hit moves the bonus and that the gem quest follows loose gems.
-- `python tests/bindings.py` checks both slots, side buttons, swaps, clearing, reset, save persistence and HUD prompts.
-- `python tests/playtest.py` plays the packaged browser build, including a first run, the shopkeeper, quick sales and seeded late-game scenarios.
-- `python tests/relics.py` solves all ten relic types through the game controls with endgame equipment.
-- `python tests/touch.py` tests mining, movement, two-finger actions, trading and menus in Chrome touch emulation.
-- `python tests/trial.py` checks the first time trial and personal best after a reload.
-- `python tests/windows_smoke.py` confirms that the EXE contains the current HTML, then checks startup, fonts, graphics, mouse capture, a pickaxe strike, the three-second respawn, right-click suction, Shift dash and a Mouse Forward slide into two jumps in an isolated WebView2 test build.
+### Run the tests
 
-## Credits
+Install Google Chrome and use the following commands after building. The browser tests use isolated profiles.
 
-The game uses Three.js under the MIT license, plus Lilita One and Nunito under the SIL Open Font License. License texts are in `vendor/` and embedded in the game. The Windows build includes the WebView2 SDK license and notices with its runtime components.
+```powershell
+python -m pip install playwright
+python tests/mechanics.py
+python tests/playtest.py
+python tests/windows_smoke.py
+```
+
+[More tests](tests/) cover movement, falls, weak spots, relics, trials, saves, audio, key bindings, and touch controls. Run `python tests/economy.py` to simulate 256 expeditions and compare medal times across three gear levels.
+
+## License
+
+Crystal Cavern is released under the [MIT License](LICENSE). Copyright © 2026 Joseph.
+
+[Three.js](vendor/three.LICENSE) ships under its own MIT license. [Lilita One](vendor/lilita.OFL) and [Nunito](vendor/nunito.OFL) use the SIL Open Font License 1.1. The offline builds include these notices. The Windows executable also includes Microsoft’s WebView2 SDK license and notices.

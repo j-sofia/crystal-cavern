@@ -1,23 +1,25 @@
 import {TAU,sin,cos} from './graphics.js';
 import {campX,campZ} from './world.js';
-import {outlines,floorY,pits,ledges} from './terrain.js';
+import {outlines,floorY,pits,ledges,bounds} from './terrain.js';
 import {caves} from './expedition.js';
+
+const left=-bounds.x-1,top=Math.floor(bounds.zMin)-1;
+const width=-2*left,height=Math.ceil(bounds.zMax)+1-top;
 
 // Paint the cave once in map space. Contour bands, a soft hillshade and the
 // outline make the route to a raised seam legible even when facing downhill.
 function survey(index){
   const image=document.createElement('canvas');
-  image.width=540;image.height=360;
+  image.width=width*10;image.height=height*10;
   const ctx=image.getContext('2d');
   const color=caves[index].mist;
-  ctx.setTransform(10,0,0,10,270,90);
+  ctx.setTransform(10,0,0,10,-left*10,-top*10);
   ctx.beginPath();
   for(const [x,z] of outlines[index])ctx.lineTo(x,z);
   ctx.closePath();
   ctx.save();ctx.clip();
   const shades=[color>>16,(color>>8)&255,color&255];
-  for(let j=-36;j<108;j++)for(let i=-108;i<108;i++){
-    const x=i*.25,z=j*.25;
+  for(let z=top;z<top+height;z+=.25)for(let x=left;x<left+width;x+=.25){
     const h=floorY(index,x,z),d=floorY(index,x+.3,z+.3)-h;
     const light=.27+.064*h+.21*d;
     const r=Math.round(22+shades[0]*light),g=Math.round(30+shades[1]*light),b=Math.round(48+shades[2]*light);
@@ -84,7 +86,7 @@ export class Radar{
     ctx.save();
     ctx.beginPath();ctx.arc(0,0,70,0,TAU);ctx.clip();
     ctx.save();ctx.transform(-c,-s,s,-c,...point(0,0));
-    ctx.drawImage(this.survey,-27,-9,54,36);
+    ctx.drawImage(this.survey,left,top,width,height);
     ctx.restore();
     for(const [x,z,r] of rocks)if(r>.82)disk(...point(x,z),r*scale,'#111d37','#344971');
     for(const r of [23,46,69])disk(0,0,r,null,'#c3d5ff27');

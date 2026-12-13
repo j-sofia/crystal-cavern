@@ -35,7 +35,7 @@ export function build(node, material) {
   }
 
   function box(color, x, y, z, w, h, d, bevel = 0, ...angles) {
-    const segments = bevel > .015 ? 5 : 3;
+    const segments = bevel > .015 ? 7 : 3;
     const b = bevel ? new THREE.BoxGeometry(1, 1, 1, segments, segments, segments) :
       new THREE.BoxGeometry(w, h, d);
     if (bevel) {
@@ -59,18 +59,18 @@ export function build(node, material) {
   }
 
   function oval(color, x, y, z, w, h, d, ...angles) {
-    const sections = Math.max(w,h,d) > .055 ? 14 : 8;
+    const sections = Math.max(w,h,d) > .055 ? 24 : 12;
     const b = new THREE.SphereGeometry(1, sections, sections / 2);
     b.scale(w / 2, h / 2, d / 2);
     add(b, color, x, y, z, ...angles);
   }
 
   function drum(color, x, y, z, top, bottom, height, ...angles) {
-    add(new THREE.CylinderGeometry(top, bottom, height, 24), color, x, y, z, ...angles);
+    add(new THREE.CylinderGeometry(top, bottom, height, 36), color, x, y, z, ...angles);
   }
 
   function torus(color, x, y, z, radius, section) {
-    add(new THREE.TorusGeometry(radius, section, 8, 28), color, x, y, z);
+    add(new THREE.TorusGeometry(radius, section, 12, 40), color, x, y, z);
   }
 
   function finish() {

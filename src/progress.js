@@ -1,16 +1,17 @@
+import {volumes} from './sound.js';
 import {loadBindings} from './bindings.js';
 import {pickDamage} from './balance.js';
 import {caves} from './expedition.js';
 export const storeKey='crystalCavern.save.v1';
 export const tools=[
-  {name:'Pickaxe',icon:'pick',desc:'Damage',cost:[350,1250,3900,11200,30000,80000,185000,425000,980000,2200000,4700000,9600000,18800000],power:pickDamage},
-  {name:'Backpack',icon:'bag',desc:'Gem capacity',cost:[300,1050,3000,9600,24500,95000,325000,1100000,3200000,9000000],power:[500,950,1600,2600,4100,6800,8700,10800,13200,16000,20000]},
+  {name:'Pickaxe',icon:'pick',desc:'Damage / reach',cost:[350,1250,3900,11200,30000,80000,185000,425000,980000,2200000,4700000,9600000,18800000],power:pickDamage},
+  {name:'Backpack',icon:'bag',desc:'Gem capacity',cost:[700,2800,10000,33000,95000,290000,980000,3000000,9000000,17000000],power:[500,750,1000,1300,1600,1950,2350,2800,3300,3850,4450]},
   {name:'Vacuum',icon:'magnet',desc:'Cone width',cost:[240,900,2700,7600,21500,68000,174000,420000,1100000,2900000,7900000],power:[44,48,52,56,60,64,68,72,76,80,84,88]},
   {name:'Trail boots',icon:'boot',desc:'Speed & dash recovery',unit:'%',cost:[680,2800,9200,32000,120000,420000,1600000,5200000],power:[0,6,12,18,24,30,36,42,48]},
   {name:'Grip gloves',icon:'glove',desc:'Swing speed',unit:'%',cost:[850,3400,14000,47000,150000,515000,1800000,6800000],power:[0,8,16,24,32,40,48,56,64]},
   {name:'Jeweler’s lens',icon:'lens',desc:'Sale bonus',unit:'%',cost:[1200,5500,18500,62500,205000,750000,2400000,7900000,14900000],power:[0,5,10,15,20,25,30,35,40,50]}
 ];
-export const defaults=()=>({version:2,bindings:loadBindings(),coins:0,count:0,value:0,levels:tools.map(()=>0),cave:0,unlocked:0,smashes:0,gems:0,earned:0,muted:false,steady:false,sensitivity:100,fov:68,inverted:false,radar:true,won:false,bests:caves.map(()=>0),records:caves.map(()=>[0,0,0])});
+export const defaults=()=>({version:2,bindings:loadBindings(),coins:0,count:0,value:0,levels:tools.map(()=>0),cave:0,unlocked:0,smashes:0,gems:0,earned:0,muted:false,volumes:volumes(),steady:false,sensitivity:100,fov:68,inverted:false,radar:true,won:false,bests:caves.map(()=>0),records:caves.map(()=>[0,0,0])});
 export const number=x=>x.toLocaleString('en-US');
 export const power=(save,i)=>tools[i].power[save.levels[i]];
 export const saleValue=save=>Math.round(save.value*(100+power(save,5))/100);
@@ -21,12 +22,15 @@ export function restore(p){
   if(!p||typeof p!=='object')return save;
   for(const k of Object.keys(save))if(k!=='version'&&typeof p[k]===typeof save[k]&&
     (typeof p[k]==='boolean'||nonnegative(p[k])))save[k]=p[k];
+  save.volumes=volumes(p.volumes);
   save.bindings=loadBindings(p.bindings);
   save.sensitivity=Math.max(25,Math.min(save.sensitivity,250));
   save.fov=Math.max(52,Math.min(save.fov,90));
   save.levels=tools.map((tool,i)=>nonnegative(p.levels?.[i])?Math.min(p.levels[i],tool.cost.length):0);
   save.unlocked=Math.min(save.unlocked,caves.length-1);save.cave=Math.min(save.cave,save.unlocked);
-  save.count=Math.min(save.count,power(save,1));
+  // Older backpacks held up to 20,000. Keep the entire paid-for haul until
+  // the next sale. Pickup checks enforce the new limit on every new gem.
+  save.count=Math.min(save.count,20000);
   if(p.version===2){
     save.bests=caves.map((_,i)=>nonnegative(p.bests?.[i])?p.bests[i]:0);
     save.records=caves.map((c,i)=>c.goal.map((_,j)=>nonnegative(p.records?.[i]?.[j])?p.records[i][j]:0));
@@ -41,9 +45,54 @@ export function restore(p){
   }
   return save;
 }
-export function load(){
-  try{return restore(JSON.parse(localStorage.getItem(storeKey)));}catch{return defaults();}
+// Keeping the first slot at its original key makes old expeditions available
+// immediately without a migration write or a second copy to keep in sync.
+const slotKeys=[storeKey,storeKey+'.2',storeKey+'.3'];
+function readSlot(key){
+  const raw=localStorage.getItem(key);
+  if(raw===null)return null;
+  try{
+    const data=JSON.parse(raw);
+    if(data&&typeof data==='object'&&!Array.isArray(data))
+      return {save:restore(data),date:nonnegative(data.savedAt)?data.savedAt:0};
+  }catch{}
+  return {damaged:true};
 }
-export function write(save){
-  try{localStorage.setItem(storeKey,JSON.stringify(save));return true;}catch{return false;}
+export function load(){
+  try{return readSlot(storeKey)?.save||defaults();}catch{return defaults();}
+}
+export function write(save,slot=0,date=Date.now()){
+  try{
+    localStorage.setItem(slotKeys[slot],JSON.stringify({...save,savedAt:date}));
+    return true;
+  }catch{return false;}
+}
+
+export function saveLibrary(){
+  // Retain a session copy even in a browser that denies access to storage.
+  let available=true;
+  const slots=slotKeys.map(key=>{
+    try{return readSlot(key);}catch{available=false;return null;}
+  });
+  function latest(){
+    let selected=-1;
+    slots.forEach((entry,i)=>{
+      if(entry?.save&&(selected<0||entry.date>slots[selected].date))selected=i;
+    });
+    return selected>=0?selected:slots.findIndex(entry=>!entry);
+  }
+  function store(i,save){
+    if(!slotKeys[i]||slots[i]?.damaged)return false;
+    const date=Date.now();
+    slots[i]={save:restore(save),date};
+    available=write(save,i,date);
+    return available;
+  }
+  function erase(i){
+    if(!slots[i])return false;
+    try{localStorage.removeItem(slotKeys[i]);}catch{return false;}
+    slots[i]=null;
+    return true;
+  }
+  return {slots,latest,store,erase,get available(){return available;}};
 }

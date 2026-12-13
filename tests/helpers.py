@@ -46,6 +46,15 @@ def ready(page):
         if (message?.textContent.includes('Could not start')) throw Error(message.textContent);
         return !message;
     }""")
+    title = page.locator('#titleScreen')
+    if title.is_visible():
+        play = page.locator('#playSlot')
+        if page.evaluate("matchMedia('(pointer:coarse)').matches"):
+            play.tap()
+        else:
+            play.click()
+        expect(title).to_be_hidden()
+        expect(page.locator('#hud')).to_be_visible()
     page.wait_for_function("""() => {
         const curtain = document.getElementById('curtain');
         return !curtain.classList.contains('fade') && getComputedStyle(curtain).opacity === '0';
@@ -103,19 +112,41 @@ def vacuum(page):
         page.mouse.up(button='right')
 
 
+# Drive the same relative mouse input as the player, guided by visible HUD
+# arrows. The shop compass points up and the quest arrow points right at 0.
+LOOK = """(selector, pitch) => {
+    const arrow = document.querySelector(selector);
+    const angle = parseFloat(arrow.style.transform.slice(7)) + (selector === '#bearing' ? 0 : Math.PI/2);
+    const move = (x,y) => document.dispatchEvent(new MouseEvent('mousemove',
+        {movementX:Math.round(x), movementY:Math.round(y)}));
+    move(angle/.0025, pitch == null ? 0 : 1500);
+    if(pitch != null) move(0, -(1.47+pitch)/.0025);
+}"""
+
+
+def aim_arrow(page, selector='#tracker em', pitch=-.12):
+    if not page.evaluate('!!document.pointerLockElement'):
+        page.keyboard.press('ArrowUp')
+        capture(page, True)
+    page.evaluate('([selector,pitch]) => ('+LOOK+')(selector,pitch)', [selector, pitch])
+
+
 def approach(page, name, stop_at=4):
     """Face a tracked goal and walk into range using just its visible distance."""
-    page.keyboard.press('t')
+    if not page.locator('#tracker').is_visible():
+        page.keyboard.press('q')
     expect(page.locator('#tracker')).to_contain_text(name)
+    aim_arrow(page)
     page.keyboard.down('w')
     page.wait_for_function(r"""limit => {
+        (""" + LOOK + r""")('#tracker em');
         const text = document.querySelector('#tracker span').textContent;
         const distance = text.match(/(\d+(?:\.\d+)?)\s*m\b/);
         return distance && Number(distance[1]) <= limit;
     }""", arg=stop_at)
     page.keyboard.up('w')
     # Recenter after sliding around obstacles on the way to the relic.
-    page.keyboard.press('t')
+    aim_arrow(page)
     expect(page.locator('#health')).to_contain_text(name)
 
 

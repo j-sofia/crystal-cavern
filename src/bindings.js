@@ -7,8 +7,7 @@ export const sections=[
     ['dash','Dash','Shift','Mouse1'],
     ['slide','Slide','KeyC','Mouse4'],
     ['jump','Jump / bunnyhop','Space'],
-    ['track','Track goal','KeyQ'],
-    ['focus','Face goal','KeyT']
+    ['track','Track goal','KeyQ']
   ]],
   ['Movement','boot',[
     ['forward','Move forward','KeyW'],
