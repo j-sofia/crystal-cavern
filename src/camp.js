@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {loft,tuft,skin} from './sculpt.js';
 
 // Bake the little wooden pieces and cloth panels together. The only separate
 // meshes are the pieces that move, or emit their own light.
@@ -15,13 +16,23 @@ class Batch {
     const offset = this.vertices.length / 3;
     const xyz = geometry.attributes.position.array, normal = geometry.attributes.normal.array;
     const rgb = new THREE.Color(color);
-    // Retain smooth normals from the ellipsoids that form the merchant's face.
+    // Woven cloth and carved details carry hand-painted vertex colours.
     for (let p = 0; p < xyz.length; p += 3) {
       this.vertices.push(xyz[p], xyz[p + 1], xyz[p + 2]);
       this.normals.push(normal[p], normal[p + 1], normal[p + 2]);
-      this.colors.push(rgb.r, rgb.g, rgb.b);
+      const paint=geometry.attributes.color;
+      if(paint)this.colors.push(rgb.r*paint.array[p],rgb.g*paint.array[p+1],rgb.b*paint.array[p+2]);
+      else this.colors.push(rgb.r, rgb.g, rgb.b);
     }
     for (const id of geometry.index.array) this.indices.push(offset + id);
+  }
+
+  carve(geometry, color, pos=[0,0,0], rotation) {
+    this.shape(geometry, color, pos, [1,1,1], rotation);
+  }
+
+  tuft(color, path, steps, sides) {
+    this.carve(tuft(path,steps,sides), color);
   }
 
   box(color, pos, size, rotation) {
@@ -204,37 +215,119 @@ function goods(b, glow) {
   for (const d of [-1, 1]) b.box(copper, [lx + d * .182, 2.08, 1.118], [.044, .391, .05]);
 }
 
-function keeper(b, head, eyes) {
-  const skin = 0xffb178, beard = 0xffecce, hair = 0xdcae90, teal = 0x078994;
-  // Arms and hands rest on the edge of the counter.
-  b.round(0x055765, [0, 1.145, .245], [.534, .517, .347]);
-  for (const s of [-1, 1]) {
-    b.round(teal, [s * .421, 1.255, .415], [.194, .215, .307]);
-    b.round(gold, [s * .432, 1.215, .645], [.161, .161, .085]);
-    b.round(skin, [s * .432, 1.174, .764], [.138, .117, .163]);
-    b.round(skin, [s * .331, 1.18, .811], [.076, .069, .087]);
+function shelves(b) {
+  for(const s of [-1,1]){
+    for(let i=0;i<2;i++){
+      const shelf=1.338+.69*i;
+      b.box(lightWood,[s*1.064,shelf,-.669],[1.036,.077,.45]);
+      b.box(dark,[s*1.064,shelf-.073,-.693],[.998,.07,.361]);
+      for(let j=0;j<3;j++){
+        const x=s*(.733+.325*j),h=.266+.095*((j+i*2)%3);
+        const c=[0x1da6a9,0x8e4dd0,0xa02e56,0xdd7931][(i+j+(s>0?0:2))%4];
+        const bottle=loft([[0,.105,.093],[.06,.124,.106],[h*.654,.112,.1],[h*.76,.054,.058],
+          [h*.897,.047,.052],[h*.934,.067,.064],[h,.062,.064]],12);
+        b.carve(bottle,c,[x,shelf+.037,-.577]);
+        b.drum(0xde9151,[x,shelf+h+.065,-.577],.053,.038,.069,9);
+        b.box(0xffd3a8,[x,shelf+.16,-.469],[.124,.119,.01],[0,0,.12]);
+        b.box(gold,[x,shelf+.159,-.453],[.052,.052,.011],[0,0,.785]);
+      }
+    }
+    const stem=s*1.703;
+    for(let j=0;j<4;j++){
+      const x=stem-.092+.061*j;
+      b.tuft(0x753c2b,[[x,.49,.474,.008],[x+.017,1.23,.474,.006],[x-.013,1.68,.474,.009],[x,2.61,.474,.004]],9,3);
+    }
+    for(const y of [.417,2.219]){
+      b.box(iron,[stem,y,.358],[.315,.159,.303]);
+      b.drum(brass,[stem,y,.518],.043,.054,.019,8,faceFront);
+    }
+    // A hand-knotted tassel under each outer point of the scalloped roof.
+    b.tuft(gold,[[s*2.053,3.103,.73,.022],[s*1.98,2.806,.73,.021],[s*1.99,2.697,.743,.022]]);
+    b.carve(loft([[0,.085,.078],[.147,.058,.061],[.177,.029,.029],[.202,.051,.048],[.236,.003,.003]],11),
+      0xf54d32,[s*1.99,2.478,.743]);
+    b.drum(gold,[s*1.99,2.642,.743],.047,.051,.042,8);
   }
+  for(let i=-2;i<=2;i++){
+    const x=i*.61;
+    b.drum(brass,[x,2.944,.799],.045,.049,.037,6,faceFront);
+  }
+}
 
-  head.round(skin, [0, 0, 0], [.464, .44, .392]);
-  head.round(hair, [0, -.234, .077], [.432, .32, .355]);
-  head.round(beard, [0, -.325, .231], [.295, .244, .267]);
-  for (const s of [-1, 1]) {
-    head.round(skin, [.45 * s, -.007, .036], [.11, .136, .083]);
-    head.round(gold, [.495 * s, -.104, .091], [.044, .062, .039]);
-    head.round(0xff8566, [.296 * s, -.056, .288], [.113, .087, .053]);
-    head.round(hair, [.372 * s, -.038, .176], [.082, .184, .133]);
-    head.round(beard, [.149 * s, -.138, .39], [.209, .099, .106], [0, .165 * s, -.225 * s]);
-    head.round(beard, [.18 * s, .144, .346], [.11, .048, .047], [0, .36 * s, -.1 * s]);
-    eyes.round(0x351d34, [.169 * s, 0, .372], [.048, .073, .044]);
-    eyes.round(0xffffff, [.169 * s - .014, .026, .409], [.016, .016, .013]);
+function keeper(b,head,eyes){
+  const skinTone=0xffb178,ivory=0xffefd3,beard=0xf5d0ab,hair=0xb17761,teal=0x078994;
+  const {sin,cos,PI}=Math;
+  // Padded sleeves, woven cuffs and individually curled fingers on the counter.
+  b.carve(loft([[.82,.39,.287],[1.213,.462,.302],[1.341,.436,.278],[1.484,.283,.235],[1.548,.211,.187]],22),0x096779,[0,0,.235]);
+  for(const s of [-1,1]){
+    const handX=.438*s;
+    b.tuft(teal,[[s*.244,1.344,.256,.176],[s*.477,1.26,.312,.209],
+      [s*.492,1.216,.502,.181],[handX,1.23,.721,.129]],12,12);
+    for(const [z,c,r] of [[.607,gold,.161],[.641,0x894133,.165],[.684,gold,.15]])
+      b.drum(c,[handX,1.223,z],r,r+.006,.048,16,faceFront);
+    b.round(skinTone,[handX,1.204,.757],[.147,.113,.114]);
+    for(let j=0;j<4;j++){
+      const x=(.351+j*.066)*s;
+      b.tuft(skinTone,[[x,1.212,.775,.045],[x,1.181,.855-.011*j,.041],
+        [x-.008*s,1.119,.877-.009*j,.035],[x-.015*s,1.109,.865-.008*j,.013]],7);
+    }
+    b.tuft(skinTone,[[.361*s,1.21,.744,.068],[.307*s,1.18,.796,.061],[.282*s,1.134,.831,.041],[.295*s,1.117,.842,.01]]);
   }
-  head.round(0xff8a5e, [0, -.053, .428], [.139, .101, .12]);
-  head.round(0x057382, [0, .324, -.062], [.516, .301, .462]);
-  head.round(0x12b6aa, [0, .299, .024], [.535, .153, .483], [0, 0, -.139]);
-  head.round(teal, [0, .303, -.016], [.543, .144, .485], [0, 0, .239]);
-  head.drum(gold, [0, .333, .475], .145, .153, .053, 8, faceFront);
-  head.round(0xed2963, [0, .337, .499], [.086, .099, .052]);
-  head.round(0xffeaea, [-.022, .37, .543], [.022, .026, .009]);
+  // A contoured cheek line narrows at the chin and levels out at the brow.
+  head.carve(loft([[-.332,.023,.022],[-.279,.281,.274],[-.199,.4,.32],[-.092,.462,.377],
+    [.002,.48,.408],[.141,.453,.395],[.244,.426,.361],[.369,.316,.269],[.428,.018,.016]],32),skinTone);
+  head.carve(loft([[-.551,.013,.011,0,.273],[-.502,.169,.137,0,.248],[-.398,.296,.239,0,.214],
+    [-.292,.404,.321,0,.143],[-.16,.429,.371,0,.08],[-.127,.36,.33,0,.082]],28),hair);
+  // An overlapping fan of beard locks curves towards the coat.
+  for(let j=-4;j<=4;j++){
+    const s=Math.abs(j)/4,x=j*.076;
+    head.tuft(j%2?beard:ivory,[[x*1.09,-.16,.355-s*s*.081,.132],
+      [x*1.083,-.273,.396-s*s*.106,.092],[x*.93,-.402+.088*s,.413-.138*s*s,.073],
+      [x*.738,-.61+s*.219,.356-.133*s*s,.003]],11,8);
+  }
+  head.tuft(0x693b3a,[[-.11,-.218,.455,.011],[0,-.243,.469,.045],[.11,-.218,.455,.011]],9);
+  for(const s of [-1,1]){
+    head.round(skinTone,[.461*s,.014,.062],[.113,.145,.073]);
+    head.round(0xe57d55,[.486*s,.007,.123],[.047,.068,.017]);
+    head.carve(new THREE.TorusGeometry(.066,.016,6,16),gold,[.503*s,-.114,.136]);
+    head.tuft(hair,[[.363*s,.206,.174,.11],[.422*s,.048,.184,.067],
+      [.403*s,-.069,.207,.061],[.361*s,-.137,.296,.005]]);
+    head.round(0xff865f,[.29*s,-.062,.29],[.103,.046,.029],[0,.49*s,0]);
+    head.tuft(beard,[[.065*s,-.118,.444,.079],[.159*s,-.147,.48,.085],
+      [.287*s,-.155,.403,.064],[.349*s,-.085,.365,.007]]);
+    head.tuft(ivory,[[.047*s,-.099,.438,.047],[.157*s,-.136,.538,.043],
+      [.255*s,-.138,.471,.026],[.326*s,-.1,.39,.001]]);
+    head.tuft(ivory,[[.077*s,.124,.397,.012],[.142*s,.144,.381,.038],
+      [.217*s,.131,.349,.038],[.277*s,.092,.325,.004]]);
+    eyes.round(0x321634,[.166*s,.012,.385],[.049,.068,.039]);
+    eyes.round(0xffffff,[.166*s-.013,.036,.417],[.016,.016,.012]);
+  }
+  head.carve(loft([[-.126,.024,.012,0,.418],[-.097,.103,.084,0,.454],[-.051,.127,.099,0,.454],
+    [.008,.096,.08,0,.434],[.066,.046,.029,0,.403]],18),0xff925f);
+  // A gathered fabric crown. Two crossing bands wrap around the forehead.
+  head.carve(loft([[.186,.469,.402],[.339,.553,.469],[.536,.472,.429,-.045,-.055],
+    [.642,.349,.294,-.13,-.047],[.679,.128,.104,-.173,-.076],[.65,.003,.003,-.13,-.079]],48,
+    ([x,y,z],a,t)=>[x*(1+.028*cos(12*a+t*2)),y,z*(1+.033*cos(12*a+t*2))]),0x075268);
+  for(const s of [-1,1]){
+    const wrap=(u,t)=>{
+      const a=2*PI*u,r=.482+.092*sin(PI*t);
+      return [r*sin(a),.155+.273*t+.112*s*sin(a)+s*.021,(r-.049)*cos(a)-.013];
+    };
+    head.carve(skin(44,10,wrap,false,(u,t)=>new THREE.Color(s<0?0x087582:0x10a7ac).multiplyScalar(.64+.51*sin(PI*t)).getHex()),0xffffff);
+    for(const t of [.19,.82]){
+      const trim=(u,f)=>wrap(u,t+f*.048).map((v,j)=>j===1?v:v*1.012);
+      head.carve(skin(44,1,trim),s>0?gold:0x54dec7);
+    }
+  }
+  head.drum(copper,[0,.321,.491],.143,.15,.057,8,faceFront);
+  head.drum(gold,[0,.321,.523],.129,.142,.033,8,faceFront);
+  head.drum(0xe61d57,[0,.321,.555],.051,.092,.069,7,faceFront);
+  head.round(0xffeaea,[-.032,.352,.587],[.018,.019,.007]);
+  // Curled two-tone feather pinned into the cap.
+  for(const s of [-1,1])head.carve(skin(18,3,(u,t)=>{
+    const w=.071*t*sin(u*PI)**.78*s;
+    return [-.213*u+w,.385+.424*u+w*.31,.48-.177*u*u-.039*t*t];
+  }),s<0?0xf49737:0xffdc68);
+  head.tuft(0xffefd6,[[0,.371,.48,.014],[-.117,.61,.447,.012],[-.213,.812,.303,.002]]);
 }
 
 function lanternHalo() {
@@ -260,17 +353,26 @@ export function createCamp() {
   timber(body);
   canopy(body);
   goods(body, glow);
+  shelves(body);
   keeper(body, face, lids);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide });
   const head = face.mesh(mat), eyes = lids.mesh(mat), halo = lanternHalo();
   head.add(eyes);
   root.add(body.mesh(mat), head, glow.mesh(new THREE.MeshBasicMaterial({vertexColors: true})), halo);
-  function update(time) {
+  function update(time,x=0,z=0) {
+    const turn=Math.atan2(x,z)-root.rotation.y;
+    const look=Math.max(0,1-Math.abs(turn)/1.59)*Math.max(0,Math.min(1,2-Math.hypot(x,z)*.2));
     head.position.set(0, 1.726 + .024 * Math.sin(time * 2.33), .452);
-    head.rotation.set(-.365 + .026 * Math.sin(time * 2.33), .128 * Math.sin(time * 1.27), .038 * Math.cos(time * 1.73));
+    head.rotation.set(-.04 + .026 * Math.sin(time * 2.33), .105 * Math.sin(time * 1.27)*(1-look)+turn*look, .038 * Math.cos(time * 1.73));
     eyes.scale.y = 1 - .933 * Math.max(0, 1 - Math.abs((time % 3.47) - 2.743) * 11);
     halo.material.opacity = .91 + .048 * Math.sin(time * 7.5) + .041 * Math.cos(time * 13.4);
   }
   update(0);
-  return { root, update };
+  return { root, update, head };
+}
+
+// Aim just inside the face, between the turban and the visible coat.
+// localToWorld includes the keeper's nod, turn and the stall's placement.
+export function keeperPoint(camp) {
+  return camp.head.localToWorld(new THREE.Vector3(0, .025, .1));
 }

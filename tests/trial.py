@@ -1,52 +1,55 @@
-﻿"""Complete a Glimmer Grotto trial with endgame gear in an isolated profile."""
-from pathlib import Path
-from playwright.sync_api import sync_playwright, expect
+"""Complete a first-person Glimmer Grotto trial in an isolated profile."""
+from playwright.sync_api import expect
 
-ROOT = Path(__file__).resolve().parents[1]
-KEY = 'crystalCavern.save.v1'
+from helpers import game, seed, state, ready, mine, collected, approach, open_cache, vacuum
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
-    page = browser.new_page(viewport={'width': 1366, 'height': 768})
-    errors = []
-    page.on('pageerror', lambda err: errors.append(str(err)))
-    page.goto((ROOT / 'Crystal Cavern.html').as_uri())
-    page.evaluate('''key=>localStorage.setItem(key,JSON.stringify({
-        version:2,records:[[1,1,900]],levels:[13,9,11,8,8,9],steady:true
-    }))''', KEY)
-    page.reload()
+
+with game() as page:
+    seed(page, version=2, records=[[1, 1, 900]], levels=[13, 9, 11, 8, 8, 9], steady=True)
     press = page.keyboard.press
     press('j')
     page.locator('[data-act=trial]').click()
-    expect(page.locator('#timer')).to_be_visible()
-    page.wait_for_timeout(600)
+    timer = page.locator('#timer')
+    expect(timer).to_be_visible()
+    ready(page)
+    press('p')
+    expect(page.locator('#headline')).to_have_text('Game paused')
+    frozen = timer.text_content()
+    page.wait_for_timeout(350)
+    assert timer.text_content() == frozen
+    press('p')
+    expect(timer).not_to_have_text(frozen)
 
-    def open_cache(x, y, delay):
-        page.mouse.click(x, y)
-        page.wait_for_timeout(delay)
-        press('Space')
-        expect(page.locator('#clue')).to_contain_text('Smash the wood')
-        page.wait_for_timeout(310)
-        press('f')
-        page.wait_for_timeout(1060)
-        page.keyboard.down('Shift')
-        for direction in ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']:
-            page.keyboard.down(direction)
-            page.wait_for_timeout(246)
-            page.keyboard.up(direction)
-        page.keyboard.up('Shift')
-        page.wait_for_timeout(1450)
+    # Work entirely from the crosshair, tracker and pack readout. Tilt down
+    # over each drop, let it travel to the nozzle, then put the vacuum away.
+    def sweep(minimum, finishing=False):
+        with vacuum(page):
+            page.keyboard.down('ArrowDown')
+            page.wait_for_timeout(210)
+            page.keyboard.up('ArrowDown')
+            expect(page.locator('#vacuum')).to_have_class('active')
+            expect(page.locator('#smash')).not_to_have_class('active')
+            collected(page, minimum)
+            if not finishing:
+                page.wait_for_timeout(540)
+        expect(page.locator('#vacuum')).not_to_have_class('active')
 
-    open_cache(958, 554, 1210)
-    press('e')
-    page.wait_for_timeout(860)
-    open_cache(80, 538, 2190)
-    page.mouse.click(780, 662)
-    expect(page.locator('#headline')).to_contain_text('medal!', timeout=9000)
+    mine(page, 1)
+    sweep(125)
+    open_cache(page, 2)
+    sweep(300)
+    open_cache(page, 3)
+    sweep(430)
+    approach(page, 'Rose quartz')
+    mine(page, 4)
+    if int(page.locator('#gems').inner_text().replace(',', '')) < 600:
+        sweep(600, finishing=True)
+    expect(page.locator('#headline')).to_contain_text('medal!')
+    best = state(page)['bests'][0]
+    assert best > 0
     page.reload()
+    ready(page)
     press('j')
     expect(page.locator('#modal')).to_contain_text('Time trial')
-    best = page.evaluate('key=>JSON.parse(localStorage.getItem(key)).bests[0]', KEY)
-    assert best > 0 and not errors, errors
-    print('Trial completed and best saved after reloading in', best, 'ms')
-    browser.close()
+    assert state(page)['bests'][0] == best
+    print('Trial paused, finished and personal best retained after reload in', best, 'ms')

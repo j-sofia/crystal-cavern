@@ -1,4 +1,5 @@
-﻿const paths = {
+const paths = {
+  shop:`<g stroke="#331a35" stroke-width="4" stroke-linejoin="round"><path d="M10 24h44v33H10Z" fill="#ffd77a"/><path d="M24 38h16v19H24Z" fill="#894634"/><path d="M4 24 14 7h36l10 17v4q-6 10-14 1-7 10-14 0-7 10-14 0-7 10-14-1Z" fill="#ff6050"/><path d="M18 24 23 8h8v16q-5 8-13 0M46 24 41 8h-8v16q6 8 13 0" stroke="none" fill="#fff9c5"/></g>`,
   coin:`<g transform="rotate(23 32 32)">
     <circle cx="32" cy="34" r="27.6" fill="#b4510e" stroke="#55291e" stroke-width="3"/>
     <circle cx="32" cy="29.5" r="26" fill="#ffb306" stroke="#ffe775" stroke-width="3.6"/>
@@ -59,3 +60,20 @@ export function icon(key){
 paths.boot=`<g transform="rotate(-15 32 32)" stroke="#13172f" stroke-width="3.4" stroke-linejoin="round"><path d="M16 7h27v29l14 8v12H10V41l6-12Z" fill="#b65325"/><path d="M14 5h31v12H14zM13 27l29 3v8l-31-4Z" fill="#e5843e"/><rect x="27" y="27" width="11" height="10" fill="#ffde69"/><path fill="#edb25a" d="m41 34 11 4q8 2 8 13H37l-3-9Z"/><path d="M9 49h51v9H9Z" fill="#636785"/></g>`;
 paths.glove=`<g transform="rotate(-18 32 32)" stroke="#181a32" stroke-width="3" stroke-linejoin="round"><path d="M17 49 6 29c-3-8 6-12 10-6l3 5V12q3-10 10-3 3-9 10-3 7-3 10 5 10 0 8 8l-2 17-9 14Z" fill="#c16234"/><path fill="#fba749" d="M23 21h28l-2 14-12 6-13-7Z"/><path d="M29 9v10M39 7v12m10-7v9"/><path d="M15 45h35v14H15Z" fill="#168fad"/><rect x="27" y="45" width="12" height="14" fill="#ffdf71"/></g>`;
 paths.lens=`<g stroke="#201637" stroke-width="3.5"><path d="m33 40 9-9 19 20-9 10Z" fill="#9f4c29"/><circle cx="26" cy="26" r="22" fill="#ffbd3d"/><circle cx="26" cy="26" r="15.5" fill="#3ddcff"/><path d="m15 26 11-11m-4 17 11-11" stroke="#d6faff" stroke-width="5" stroke-linecap="round"/></g>`;
+
+paths.dash='<path fill="#ffcc50" stroke="#241939" stroke-width="4" stroke-linejoin="round" d="M11 8L34 32 11 56H25L49 32 25 8ZM21 32H5l-3-9h11z"/><path fill="#fff" d="M36 10h7l18 22-18 22h-7l18-22Z"/>';
+paths.jump='<path fill="#6df4ff" stroke="#e4fcff" stroke-width="3" stroke-linejoin="round" d="M32 5 6 31h17v14h18V31h17Z"/><path fill="#6df4ff" d="M23 50h18v4H23zm0 7h18v2H23z"/>';
+paths.slide='<g fill="none" stroke-linejoin="round" stroke-linecap="round"><circle cx="14" cy="13" r="8" fill="#e4fcff"/><path stroke="#e4fcff" stroke-width="8" d="m17 26 13 15 13-11 13 12M21 30h10l6-8M18 27 7 40"/><path stroke="#6df4ff" stroke-width="5" d="M15 51h42M4 59h29"/></g>';
+paths.target='<g fill="none" stroke="#ffda79" stroke-linecap="round" stroke-width="5"><circle cx="32" cy="32" r="20"/><path d="M32 5v12M32 47v12M5 32h12M47 32h12"/></g><path fill="#fff" d="m32 21 8 11-8 11-8-11z"/>';
+paths.vac='<g transform="rotate(34 32 32)" stroke="#122743" stroke-linejoin="round" stroke-width="3"><rect x="16" y="14" width="32" height="31" rx="9" fill="#405380"/><path fill="#faaa34" d="M19 16 13 5h38l-6 11zM14 35h36v8H14z"/><path stroke="#62faff" stroke-width="4" d="M23 21v10m9-10v10m9-10v10"/><path fill="#9cecff" d="M22 44h20v5a10 10 0 0 1-20 0z"/><path stroke="#ffeda0" d="M16 7h32"/></g>';
+
+paths.book=`<g stroke-linejoin="round" stroke="#151630" stroke-width="3">
+  <path fill="#73382f" d="M9 8h43l4 5v43l-4 4H12l-5-5V13Z"/>
+  <path fill="#ffe2a0" d="M10 47h43v10H10Q4 52 10 47Z"/>
+  <path fill="#ad5034" d="M7 51V10q0-5 7-5h40v42H13q-4 0-6 4Z"/>
+  <path fill="#71382e" d="M15 6v40"/><path fill="#ffca51" d="M6 12h10v6H6zm0 22h10v6H6z"/>
+  <path fill="#ffe691" d="M34 10l13 16-13 16-13-16Z"/>
+  <path fill="#1dd9ed" d="M34 15l8 11-8 11-8-11Z"/>
+  <path fill="#fff" stroke="none" d="M34 17v9h-6Z"/>
+  <path fill="#ff5569" d="M37 50h9v13l-4-3-5 3Z" stroke-width="2"/>
+</g>`;

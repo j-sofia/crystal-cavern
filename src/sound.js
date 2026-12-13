@@ -21,12 +21,14 @@ export class Sound {
     this.muted = this.paused = false
     this.lastCollect = this.lastStep = this.lastBreak = this.lastHit = this.lastShield = -Infinity
     this.motorState = 0
+    this.skid = 0
     this.setCave(0)
   }
 
   setCave(index) {
     if (index === this.cave) return
     this.setVacuum(false)
+    this.setSlide(0)
     this.cave = index
     this.theme = themes[index] || themes[0]
     this.bar = this.nextBar = 0
@@ -75,13 +77,40 @@ export class Sound {
 
   setMuted(value) {
     this.muted = value
+    if (value) this.setSlide(0)
     this.sync()
   }
 
   setPaused(value) {
-    if (value) this.setVacuum(false)
+    if (value) {
+      this.setVacuum(false)
+      this.setSlide(0)
+    }
     this.paused = value
     this.sync()
+  }
+
+  // Only a boot on the floor scrapes. Speed and hop count never add a tone.
+  setSlide(slide) {
+    if (!this.ctx || this.failed) return
+    const skid = this.muted || this.paused ? 0 : Math.round(slide * 32) / 32
+    if (skid === this.skid) return
+    this.skid = skid
+    const ctx = this.ctx
+    if (!this.grit) {
+      const source = ctx.createBufferSource()
+      source.buffer = this.noise
+      source.loop = true
+      const tone = ctx.createBiquadFilter()
+      tone.type = 'bandpass'
+      tone.frequency.value = 730
+      tone.Q.value = 1.2
+      this.grit = ctx.createGain()
+      this.grit.gain.value = 0
+      source.connect(tone).connect(this.grit).connect(this.bus)
+      source.start()
+    }
+    this.grit.gain.setTargetAtTime(skid * .085, ctx.currentTime, .022)
   }
 
   // Build one reusable motor. The low rotor and its higher partial ride on
@@ -316,6 +345,10 @@ export class Sound {
         this.voice(t, 4200, 0.05, 0.061, 'noise', 2100)
         break
       }
+      case 'swing':
+        this.voice(t+.035, 240, .24, .15, 'noise', 1400, .091)
+        this.voice(t+.07, 119, .18, .057, 'sine', 52, .06)
+        break
       case 'hit': {
         if (t - this.lastHit < 0.04) return
         this.lastHit = t
@@ -346,6 +379,27 @@ export class Sound {
         this.voice(t, random(320, 500), 0.19, 0.15, 'noise', 120)
         this.voice(t, random(135, 165), 0.12, 0.043, 'sine', 78)
         this.voice(t + 0.02, random(1200, 2600), 0.085, 0.052, 'noise')
+        break
+      case 'critical':
+        this.voice(t, 285, .21, .26, 'triangle', 81)
+        this.voice(t, 1960, .165, .34, 'noise', 420)
+        this.bell(t+.015, this.pitch(11), .41, .16)
+        this.bell(t+.053, this.pitch(13), .28, .068)
+        break
+      case 'jump':
+        this.voice(t, 360, .14, .08, 'noise', 160)
+        break
+      case 'land':
+        this.lastStep = t
+        this.voice(t, random(130, 149), .24, .137 * amount, 'sine', 48)
+        this.voice(t, 710, .24, .22 * amount, 'noise', 170)
+        this.voice(t + .026, random(1350, 2130), .12, .09 * amount, 'noise', 640)
+        break
+      case 'slide':
+        this.lastStep = t
+        this.voice(t, 177, .25, .087, 'triangle', 66, .013)
+        this.voice(t, 1800, .38, .195, 'noise', 430, .023)
+        this.voice(t + .062, 2650, .17, .082, 'noise', 1050)
         break
       case 'dash':
         this.voice(t, 430, 0.41, 0.34, 'noise', 3300, 0.05)

@@ -1,4 +1,7 @@
-﻿import {clamp,sin,cos,TAU} from './graphics.js';
+import {inCone} from './suction.js';
+export {setCone,inCone} from './suction.js';
+import {layers} from './balance.js';
+import {clamp,sin,cos,TAU} from './graphics.js';
 
 // A completed interaction either exposes the ore for normal mining or removes one armor layer.
 export function initPuzzle(n){
@@ -9,19 +12,6 @@ export function initPuzzle(n){
     exposed:0,blocked:0,layers:0,step:0,pattern:patterns[(n.seed+n.x|0)&3],
     latched:false,arc:0,hint:'',status:'',timed:false
   };
-}
-export function inCone(cone,x,z){
-  if(!cone.active)return false;
-  const dx=x-cone.x,dz=z-cone.z,sq=dx*dx+dz*dz;
-  return sq<=cone.range*cone.range && dx*cone.dx+dz*cone.dz>=cone.limit*Math.sqrt(sq);
-}
-export function setCone(c,x,z,yaw,range,degrees,active,boosted){
-  c.active=active;c.boosted=boosted;
-  c.x=x;c.z=z;c.dx=sin(yaw);c.dz=cos(yaw);c.yaw=yaw;
-  c.range=range*(boosted?1.28:1);
-  c.half=(degrees+(boosted?26:0))*Math.PI/360;
-  c.limit=cos(c.half);
-  return c;
 }
 const facing=(n,hero)=>Math.atan2(hero.x-n.x,hero.z-n.z);
 function side(n,hero){
@@ -39,13 +29,13 @@ export function tickPuzzle(n,dt,hero,cone){
   q.exposed=Math.max(0,q.exposed-dt);
   q.cycle+=dt;
   const close=Math.hypot(hero.x-n.x,hero.z-n.z)<3.75;
-  const suction=inCone(cone,n.x,n.z);
+  const suction=inCone(cone,n.x,n.z,(n.y||0)+(n.kind==='clam'?1.1:1.32));
   const wasReady=q.ready;
   q.arc=0;q.timed=false;
   let event='';
   switch(n.kind){
     case 'crate':
-      q.hint=q.ready?'Smash the wood':'Space · Dash into the lock';
+      q.hint=q.ready?'Smash the wood':'Dash into the lock';
       break;
     case 'vent':
       if(q.exposed===0){
@@ -53,7 +43,7 @@ export function tickPuzzle(n,dt,hero,cone){
         if(q.charge>=1)q.exposed=5;
       }else q.charge=q.exposed/5;
       q.ready=q.exposed>0;q.timed=true;
-      q.hint=q.ready?'Cooled · Smash now':'Vacuum to cool';
+      q.hint=q.ready?'Cooled · Release and mine':'Vacuum to cool';
       break;
     case 'pod':
       if(q.layers>0)q.arc=1.16;
@@ -71,9 +61,12 @@ export function tickPuzzle(n,dt,hero,cone){
       q.hint=(q.ready?'Hit before it freezes':'Dash to crack the ice')+' · '+q.layers+'/3';
       break;
     case 'clam':
-      q.charge=clamp(q.charge+dt*(suction?1.08:-2.8));
-      q.ready=suction&&q.charge>=.93;q.timed=true;
-      q.hint=q.ready?'Keep suction · Press F':'Hold suction on the pearl';
+      // A full shell stays above the halfway mark for 1.32 seconds after
+      // releasing suction, enough to draw the pick and land two or three hits.
+      q.charge=clamp(q.charge+dt*(suction?.94:-.38));
+      q.ready=!suction&&q.charge>.5;q.timed=true;
+      q.hint=suction?(q.charge>=.98?'Full · Release and mine':'Vacuum to open fully'):
+        q.ready?'Mine while above half':'Vacuum the shell open';
       break;
     case 'gear':
       q.angle+=dt*.87;
@@ -85,7 +78,7 @@ export function tickPuzzle(n,dt,hero,cone){
       q.ready=q.exposed>0;q.timed=true;
       q.charged=q.cycle>=2.13;
       q.charge=q.ready?q.exposed/4.4:q.charged?(3.65-q.cycle)/1.52:q.cycle/2.13;
-      q.hint=q.ready?'Grounded · Smash now':q.charged?'Space · Dash now!':'Wait for green, then dash';
+      q.hint=q.ready?'Grounded · Smash now':q.charged?'Dash now!':'Wait for green, then dash';
       break;
     case 'totem':
       if(!suction)q.latched=false;
@@ -127,10 +120,12 @@ export function strikePuzzle(n,hero,damage){
     if(n.kind==='orb')q.cycle=0;
     q.blocked=.43;return 'blocked';
   }
-  const layers={pod:3,fossil:3,gear:4,heart:3}[n.kind];
-  if(layers){
+  const count=layers[n.kind];
+  if(count){
+    const floor=Math.ceil(n.max*(count-q.layers-1)/count);
+    n.hp=Math.max(floor,n.hp-damage);
+    if(n.hp>floor)return 'hit';
     q.layers++;
-    n.hp=Math.ceil(n.max*(layers-q.layers)/layers);
     q.angle=n.kind==='gear'?q.angle+Math.PI*.69:facing(n,hero)+Math.PI;
     q.ready=false;q.exposed=0;q.phase=0;q.charge=0;
   }else n.hp=Math.max(0,n.hp-damage);

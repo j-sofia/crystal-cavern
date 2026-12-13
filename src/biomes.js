@@ -1,4 +1,5 @@
-﻿import * as T from 'three';
+import * as T from 'three';
+import {floorY} from './terrain.js';
 import {random, cos, sin, TAU, rgb, attr} from './graphics.js';
 
 // Compile just the active biome's surface treatment into the scenery material.
@@ -52,7 +53,7 @@ export function terrainShader(index){
      float star=(1.-smoothstep(.02,.137,length(fract(st)-.5)))*shine;
      color=color*(.61+.3*nebula)+vec3(.133,.009,.16)*pow(stream,3.)+vec3(.76,.84,1.)*star*(.64+.36*cos(time*2.+shine*60.));`
   ][index];
-  return surface?`if(p.y<.004 && lum<.25){${surface}}`:'';
+  return surface?`if(localY<.004 && lum<.25){${surface}}`:'';
 }
 
 const point=(x,y,z)=>new T.Vector3(x,y,z);
@@ -84,7 +85,7 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     });
     const batch=new Scenery();paint(batch);
     const obj=new T.Mesh(batch.geometry(),movingMaterial);
-    obj.position.set(x,y,z);root.add(obj);rotors.push(obj);
+    obj.position.set(x,y+floorY(index,x,z),z);root.add(obj);rotors.push(obj);
     animations.push((time,fx)=>animate(obj,time,fx));
   }
   function arch(col,accent,x=.65,z=-8.73,r=2,h=1.8){
@@ -100,17 +101,18 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
   }
   function addParticles(count,type){
     const geometry=new T.BufferGeometry();
-    const pos=[],data=[];
+    const pos=[],data=[],bases=[];
     for(let j=0;j<count;j++){
-      pos.push(span(-18,18),span(0,6.15),span(-8.8,16.3));
+      const x=span(-21,21),z=span(-8,19);
+      pos.push(x,span(0,6.15),z);bases.push(floorY(index,x,z));
       data.push(span(.38,1.),rng()*9,rng());
     }
-    attr(geometry,'position',pos);attr(geometry,'data',data);
+    attr(geometry,'position',pos);attr(geometry,'baseHeight',bases,1);attr(geometry,'data',data);
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,
       uniforms:{time:{value:0},scale:{value:1}},
       vertexShader:`
-        attribute vec3 data;uniform float time,scale;varying float alpha;
+        attribute vec3 data;attribute float baseHeight;uniform float time,scale;varying float alpha;
         void main(){
           vec3 pos=position;
           float k=data.x,a=data.y;
@@ -122,6 +124,7 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
           }[type]}
           alpha=sin(pos.y*.5236)*(.51+.31*sin(a+time*1.8));
           gl_PointSize=max(1.,k*scale*${{bubble:'12.',snow:'6.5',spark:'5.',star:'7.'}[type]});
+          pos.y+=baseHeight;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
         }`,
       fragmentShader:`
@@ -171,7 +174,9 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
   }
   function wheel(x,y,z,r,speed){
     const teeth=Math.round(r*8)+6;
-    rotor(x,y,z,b=>{
+    // The brass boss and teeth project forward from the pivot. Keep
+    // their entire sweep behind the camera stop along the north wall.
+    rotor(x,y,Math.min(z,-8.22),b=>{
       const p=(i,radius)=>point(cos(i*TAU/teeth)*radius,sin(i*TAU/teeth)*radius,0);
       for(let j=0;j<teeth;j++){
         b.beam(p(j,r*.73),p(j,r),r*.26,r*.177,0xd98e3d,.23);
@@ -191,9 +196,10 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     drum(x,z,h-.32,.21,.1,brass,.58,8);
     g.pillar(point(x,h-.26,z),point(x,h,z),.12,.28,0x77a9ff,8,.93);
     g.pillar(point(x,h,z),point(x,h+.22,z),.28,.05,0xd2ffff,8,1);
+    const ground=floorY(index,x,z);
     animations.push((time,fx)=>{
-      fx.glow.add(x,h+.1,z+.22,2.8,2.8,0x596eff,.68+.25*sin(6*time+x));
-      fx.star.add(x,h+.12,z+.26,.56,.63,0xaadfff,.71);
+      fx.glow.add(x,ground+h+.1,z+.22,2.8,2.8,0x596eff,.68+.25*sin(6*time+x));
+      fx.star.add(x,ground+h+.12,z+.26,.56,.63,0xaadfff,.71);
     });
   }
   function glyph(x,z,height){
@@ -221,7 +227,7 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     });
   }
 
-  // Most sculptural decorations live outside the walkable rectangle. Small
+  // Most sculptural decorations live outside the walkable gallery. Small
   // growths on the floor stay clear of the player's routes and of ore seams.
   const spots=(count,draw)=>{
     for(let j=0;j<count;j++){
@@ -281,9 +287,9 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     });
   }else if(index===3){
     arch(0x4b4483,0xd2a45b);
-    orbit(.65,1.98,-8.42,1.51,.14,0xe3ce8d);
-    orbit(.65,1.98,-8.42,1.34,1.14,0xac93fc);
-    orbit(.65,1.98,-8.42,.87,2.1,0xffcf89);
+    orbit(.65,1.98,-9.61,1.51,.14,0xe3ce8d);
+    orbit(.65,1.98,-9.61,1.34,1.14,0xac93fc);
+    orbit(.65,1.98,-9.61,.87,2.1,0xffcf89);
     for(let j=0;j<11;j++){
       const x=j*3.15-15.11;
       if(Math.abs(x-.65)<2)continue;
@@ -292,17 +298,17 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
       drum(x,-8.49,.47,.51,.17,0x8b76b5,.6,8);
     }
     animations.push((t,fx)=>{
-      fx.glow.add(.65,2.12,-8.09,3.14,3.14,0xde78ff,.61);
-      fx.star.add(.65,2.12,-8.01,1.47,1.86,0xffdc9c,.74+.19*cos(t*2));
+      fx.glow.add(.65,2.12,-9.58,3.14,3.14,0xde78ff,.61);
+      fx.star.add(.65,2.12,-9.51,1.47,1.86,0xffdc9c,.74+.19*cos(t*2));
     });
     addParticles(119,'star');
   }else if(index===4){
     for(let k=0;k<84;k++){
-      const x=span(-18,18),z=span(-9.48,-8.13);
+      const x=span(-18,18),z=span(-9.55,-8.64);
       frost(x,z,span(1.2,5.42),span(.29,.73));
     }
     for(let k=0;k<34;k++){
-      const z=span(-8,15.8),x=span(17.84,18.39)*(k%2?1:-1);
+      const z=span(-8,18),x=span(21.8,22.3)*(k%2?1:-1);
       frost(x,z,span(.63,2.53),span(.2,.56));
     }
     spots(54,(x,z)=>{
@@ -312,7 +318,7 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     animations.push((t,fx)=>{
       for(let j=0;j<13;j++){
         const x=j*2.71-16.17;
-        fx.glow.add(x,1.68+.34*cos(t+x),-7.9,4.15,3.41,j%3?0x369fff:0x27ffcb,.18+.091*sin(x+t));
+        fx.glow.add(x,floorY(index,x,-7.9)+1.68+.34*cos(t+x),-7.9,4.15,3.41,j%3?0x369fff:0x27ffcb,.18+.091*sin(x+t));
       }
     });
     addParticles(558,'snow');
@@ -323,7 +329,7 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     }
     spots(60,(x,z)=>{
       ink(x,z,1.16,1.07,.7);
-      coral(x,z,span(.31,.85));
+      coral(x,z,span(.31,.73));
     });
     // Hollow yellow tube sponges in the reef bed.
     spots(45,(x,z)=>{
@@ -352,8 +358,8 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
     for(let j=0;j<18;j++){
       const z=j*1.35-7.8;
       for(let sign of [-1,1]){
-        g.box(17.8*sign,.48,z,.54,.82,1.21,0x60514f,.36);
-        g.box(17.8*sign,.93,z,.72,.09,1.31,0x9b734c,.42);
+        g.box(21.3*sign,.48,z,.54,.82,1.21,0x60514f,.36);
+        g.box(21.3*sign,.93,z,.72,.09,1.31,0x9b734c,.42);
       }
     }
     addParticles(120,'spark');
@@ -366,10 +372,10 @@ export function decorate(index,{root,g,Scenery,props,torches,ink,open,islands,po
       props.push([x,-7.86,.68]);
       if(!j)continue;
       for(const phase of [0,1]){
-        const path=[point(x,h,-7.64)];
+        const path=[point(x,h+floorY(index,x,-7.86),-7.86)];
         for(let k=1;k<=16;k++){
           const pct=k/16;
-          path.push(point(x-4.16*pct,h+(3.99-2*h)*pct+(k===16?0:span(-.31,.31)),-7.64));
+          path.push(point(x-4.16*pct,h+floorY(index,x-4.16*pct,-7.86)+(3.99-2*h)*pct+(k===16?0:span(-.31,.31)),-7.86));
         }
         bolts.push({path,phase});
       }

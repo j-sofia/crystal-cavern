@@ -3,36 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Crystal Cavern</title>
+<title>Crystal Cavern | First Person</title>
 <style>GAME_STYLE</style>
 </head>
 <body>
-<canvas id="cave" aria-label="Crystal Cavern mining field"></canvas>
+<canvas tabindex="-1" id="cave" aria-label="Crystal Cavern mining field"></canvas>
 <div id="shade"></div>
 <div id="hud">
   <section id="resources">
     <div class="counter" id="money"><span data-icon="coin"></span><strong id="coins">0</strong></div>
     <div class="counter" id="pack"><span data-icon="bag"></span><div><div><strong id="gems">0</strong><span class="slash"> / </span><span id="capacity">500</span></div><div class="meter"><div id="fill"></div></div></div></div>
+    <button id="sell" title="Show shop trail"><span data-icon="shop"></span><span id="shopLabel">Shop</span><strong id="value"></strong><i id="bearing"></i><kbd>E</kbd></button>
     <div id="surge" hidden title="Prism Surge breaks a bonus crystal every five smashes"></div>
+    <section id="questPanel" aria-label="Cave quests">
+      <button id="quest" title="Cave journal [J]"><span data-icon="book"></span><strong>Quests</strong><kbd>J</kbd></button>
+      <div id="questList" role="group" aria-label="Track a quest">
+        <button data-quest="0"><kbd></kbd><span></span><b></b><i aria-hidden="true"></i></button>
+        <button data-quest="1"><kbd></kbd><span></span><b></b><i aria-hidden="true"></i></button>
+        <button data-quest="2"><kbd></kbd><span></span><b></b><i aria-hidden="true"></i></button>
+      </div>
+    </section>
   </section>
-  <div id="location"><div class="eyebrow" id="depth"></div><span id="place"></span><button id="quest" title="Cave journal [J]"></button><div id="timer" hidden></div></div>
-  <div id="options"><button class="square" id="audio" aria-label="Mute" title="Toggle sound [B]"></button><button class="square" id="pause" title="Pause and controls [Esc]" aria-label="Pause" data-icon="pause"></button></div>
-  <button id="sell" title="Return to camp and sell [E]"><span data-icon="coin"></span>Sell <kbd>E</kbd></button>
-  <div id="health" hidden><span></span><div class="meter"><div></div></div></div>
+  <div id="location"><div class="eyebrow" id="depth"></div><span id="place"></span><div id="timer" hidden></div></div>
+  <div id="options">
+    <canvas id="radar" width="320" height="320" aria-label="Nearby crystals, relics and trader"></canvas>
+    <div><button class="square" id="audio" aria-label="Mute" title="Toggle sound [B]"></button><button class="square" id="pause" title="Pause and controls [Esc]" aria-label="Pause" data-icon="pause"></button></div>
+    <section id="momentum" hidden>
+      <div><strong id="speed"></strong> m/s</div>
+      <span id="moveState"></span>
+    </section>
+  </div>
+  <div id="reticle" aria-hidden="true">
+    <svg viewBox="-22 -22 44 44" fill="none" stroke-linecap="round">
+      <g stroke="currentColor" stroke-width="2.7">
+        <path d="M-13 0h5M8 0h5M0 -13v5M0 8v5"/><circle fill="white" stroke="none" r="2.4"/>
+      </g>
+      <path id="hitmark" stroke="white" stroke-width="3.2" d="M8 8l5 5M-8 -8l-5 -5M-8 8l-5 5M8 -8l5 -5"/>
+    </svg>
+  </div>
+  <div id="health" hidden><span></span><div class="meter"><div></div></div><small></small></div>
   <div id="clue" hidden><span></span><div class="meter"><div></div></div></div>
-  <div id="tracker" hidden><em></em><span></span></div>
+  <button id="tracker" title="Stop tracking" hidden><em></em><span></span><kbd>T</kbd></button>
+  <div class="prompt" id="trader" hidden><kbd>E</kbd><strong></strong><small></small></div>
+  <div class="prompt" id="lift" hidden><kbd>M</kbd> Choose a cave</div>
   <div id="gain"></div><div id="floaters"></div>
   <div id="bottom">
-    <button id="upgrades" class="menu gold" title="Upgrade tools [U]"><span data-icon="upgrade"></span>Upgrades<kbd>U</kbd></button>
+    <button id="guide" class="menu gold" title="Field guide [J]"><span data-icon="book"></span>Journal<kbd>J</kbd></button>
     <div id="controls">
       <span><kbd>WASD</kbd>Move</span>
-      <span id="smash"><i data-icon="left"></i>Smash</span>
-      <span id="vacuum"><i data-icon="right"></i>Aim vacuum</span>
-      <span id="dash"><kbd>Space</kbd>Dash</span>
+      <span id="smash"><i data-icon="left"></i>Mine</span>
+      <span id="vacuum" title="Hold right mouse"><i data-icon="right"></i>Vacuum</span>
+      <span id="jump"><kbd>Space</kbd>Jump</span>
+      <span id="slide"><kbd>C</kbd>Slide</span>
+      <span id="dash"><kbd>Shift</kbd>Dash</span>
+      <span><kbd>Q</kbd>Track</span>
     </div>
     <button id="caves" class="menu blue" title="Cave map [M]"><span data-icon="map"></span>Caves<kbd>M</kbd></button>
   </div>
+  <div id="touchPad">
+    <div id="stick" aria-label="Move"><div></div></div>
+    <button id="touchMine" aria-label="Mine" data-icon="pick"></button>
+    <button id="touchVac" aria-label="Vacuum" data-icon="vac"></button>
+    <button id="touchJump" aria-label="Jump, hold to bunnyhop" data-icon="jump"></button>
+    <button id="touchSlide" aria-label="Slide" data-icon="slide"></button>
+    <button id="touchDash" aria-label="Dash" data-icon="dash"></button>
+    <button id="touchTrack" aria-label="Face goal" data-icon="target"></button>
+  </div>
   <div id="toast" role="status" hidden></div>
+</div>
+<div id="respawn" role="status" hidden>
+  <div id="rescue"><div id="seconds">3</div><strong>Returning to the entrance</strong>
+    <span>Your gems are safe</span></div>
 </div>
 <div id="overlay" hidden><section role="dialog" aria-modal="true" aria-labelledby="headline" id="modal"></section></div>
 <div id="curtain"></div>

@@ -14,33 +14,22 @@ export function attr(geo,name,data,n=3){
 export function makeScene(canvas) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.setClearColor(0x070917);
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(27,1,.3,110);
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(68,1,.04,115);
+  scene.fog=new T.Fog(0x233052,7,44);
   scene.add(new T.HemisphereLight(0xd7ebff,0x9887cc,1.7));
   const sunlight=new T.DirectionalLight(0xffe6c6,2.2);
   sunlight.position.set(-4,7,4);
   const rim=new T.DirectionalLight(0x85cfff,2);
   rim.position.set(3,4,-6);
   scene.add(rim,sunlight);
-  let radius=28;
   function resize(){
-    const aspect=innerWidth/innerHeight;
-    const h=clamp(22/aspect,13.4,21);
-    camera.aspect=aspect;
-    camera.top=h/2; camera.right=h*aspect/2;
-    radius=camera.top/Math.tan(camera.fov*Math.PI/360);
+    camera.aspect=innerWidth/innerHeight;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.65,Math.sqrt(3.7e6/(innerWidth*innerHeight))));
     renderer.setSize(innerWidth,innerHeight,false);
   }
   resize(); addEventListener('resize',resize);
-  function follow(x,z,yaw=0,pitch=.728,zoom=1,step=0) {
-    const distance=radius/zoom;
-    const horiz=cos(pitch)*distance;
-    camera.position.set(x+sin(yaw)*horiz,sin(pitch)*distance+.72+step,z+cos(yaw)*horiz);
-    camera.lookAt(x,.72,z); camera.updateMatrixWorld();
-  }
-  follow(0,0);
-  return {scene,renderer,camera,follow};
+  return {scene,renderer,camera};
 }
 
 const textures={};
@@ -89,7 +78,11 @@ export class Billboards {
         vUv=uv; color=vec4(tint,dims.z);
         vec2 offset=position.xy*dims.xy;
         vec4 center=modelViewMatrix*vec4(place,1.);
-        ${floor?'center+=modelViewMatrix*vec4(offset.x,0.,-offset.y,0.);':'center.xy+=offset;'}
+        ${floor?'center+=modelViewMatrix*vec4(offset.x,0.,-offset.y,0.);':`
+          color.a*=smoothstep(.34,1.52,-center.z)*(1.-.69*smoothstep(8.,34.,-center.z));
+          ${type==='star'?'offset*=min(1.,max(.01,-center.z)*.09/max(.001,dims.x));':''}
+          center.xy+=offset;
+        `}
         gl_Position=projectionMatrix*center;
       }`,
       fragmentShader:`uniform sampler2D tex; varying vec2 vUv; varying vec4 color;
@@ -110,7 +103,12 @@ export class Billboards {
     g.instanceCount++;
   }
   sync(){
-    for(const a of ['place','tint','dims']) this.geo.attributes[a].needsUpdate=true;
+    const count=this.geo.instanceCount;
+    if(!count)return;
+    for(const a of ['place','tint','dims']){
+      const buffer=this.geo.attributes[a];
+      buffer.clearUpdateRanges();buffer.addUpdateRange(0,count*3);buffer.needsUpdate=true;
+    }
   }
 }
 export function makeEffects(scene){
@@ -119,7 +117,7 @@ export function makeEffects(scene){
     pool:new Billboards(scene,'glow',300,true,-4),
     circle:new Billboards(scene,'ring',50,true,0),
     glow:new Billboards(scene,'glow',1500,false,2),
-    star:new Billboards(scene,'star',350,false,3)
+    star:new Billboards(scene,'star',1450,false,3)
   };
   return fx;
 }

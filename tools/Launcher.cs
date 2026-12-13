@@ -10,7 +10,7 @@ using Microsoft.Web.WebView2.Core;
 
 [assembly: AssemblyTitle("Crystal Cavern")]
 [assembly: AssemblyProduct("Crystal Cavern")]
-[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyVersion("4.2.0.0")]
 
 internal static class Launcher
 {
@@ -124,7 +124,7 @@ internal sealed class GameWindow : Form
     internal GameWindow(string userData)
     {
         profile = userData;
-        Text = "Crystal Cavern";
+        Text = "Crystal Cavern | First Person";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Color.FromArgb(10, 12, 28);
         StartPosition = FormStartPosition.CenterScreen;
@@ -147,14 +147,12 @@ internal sealed class GameWindow : Form
             view.AllowExternalDrop = false;
             view.Bounds = ClientRectangle;
             view.IsVisible = true;
-            view.AcceleratorKeyPressed += (sender, key) =>
-            {
-                if (key.VirtualKey != (uint)Keys.F11) return;
-                key.Handled = true;
-                if (key.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && key.PhysicalKeyStatus.WasKeyDown == 0)
-                    BeginInvoke(new MethodInvoker(ToggleFullscreen));
-            };
             var page = view.CoreWebView2;
+            // The page owns the fullscreen binding, including mouse buttons.
+            page.ContainsFullScreenElementChanged += (sender, args) =>
+            {
+                if (fullscreen != page.ContainsFullScreenElement) ToggleFullscreen();
+            };
             page.Settings.AreBrowserAcceleratorKeysEnabled = false;
             page.Settings.AreDefaultContextMenusEnabled = false;
             page.Settings.IsZoomControlEnabled = false;
@@ -202,7 +200,6 @@ internal sealed class GameWindow : Form
             WindowState = savedState;
         }
         fullscreen = !fullscreen;
-        controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
     }
 
     protected override void OnResize(EventArgs e)

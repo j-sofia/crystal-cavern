@@ -1,9 +1,9 @@
-﻿"""Check the embedded page and WebGL in an isolated, hidden WebView2 build."""
+"""Check the embedded page, WebGL, tools and movement in an isolated, hidden WebView2 build."""
 from pathlib import Path
 from subprocess import run,STARTUPINFO,STARTF_USESHOWWINDOW
 from sys import path
 from json import loads
-import hashlib
+
 root=Path(__file__).resolve().parents[1]
 path.insert(0,str(root/'tools'))
 from windows import package
@@ -23,7 +23,17 @@ source=source.replace('page.Navigate(GameUrl);','''
                 try {
                     if (!args.IsSuccess) throw new Exception("Navigation failed");
                     await System.Threading.Tasks.Task.Delay(1400);
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mousePressed"",""x"":400,""y"":250,""button"":""left"",""buttons"":1,""clickCount"":1}");
+                    await System.Threading.Tasks.Task.Delay(85);
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mouseReleased"",""x"":400,""y"":250,""button"":""left"",""buttons"":0,""clickCount"":1}");
+                    await System.Threading.Tasks.Task.Delay(800);
                     string info = await page.ExecuteScriptAsync(@"({
+                        haslock: !!document.pointerLockElement,
+                        focused: document.hasFocus(),
+
+                        target: document.querySelector('#health span').textContent,
+                        health: document.querySelector('#health .meter div').style.width,
+                        reticle: document.querySelector('#reticle').className,
                         cave: document.querySelector('#place').innerText,
                         webgl: !!document.querySelector('#cave').getContext('webgl2'),
                         loaded: !document.querySelector('#loading'),
@@ -33,10 +43,73 @@ source=source.replace('page.Navigate(GameUrl);','''
                     File.WriteAllText(REPORT,info);
                     using(var output = File.Create(SNAPSHOT))
                         await page.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
+                    // Wait on the rendered HUD, allowing for slow WebGL startup.
+                    Func<string, System.Threading.Tasks.Task> waitFor = async condition => {
+                        for(int i=0;i<60;i++){
+                            if(await page.ExecuteScriptAsync(condition)=="true")return;
+                            await System.Threading.Tasks.Task.Delay(60);
+                        }
+                    };
+                    await page.ExecuteScriptAsync(@"window.buttonsSeen=[];
+                        addEventListener('mousedown', e => {
+                            if(e.isTrusted) buttonsSeen.push(e.button);
+                        }, true);
+                        window.suction=()=>!!document.querySelector('#vacuum.active') && !!document.querySelector('#reticle.suction');
+                        window.released=()=>!document.querySelector('#vacuum.active, #reticle.suction');");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mousePressed"",""x"":400,""y"":250,""button"":""right"",""buttons"":2,""clickCount"":1}");
+                    await waitFor("suction()");
+                    await page.ExecuteScriptAsync("window.heldVacuum=suction() && !document.querySelector('#smash.active')");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mouseReleased"",""x"":400,""y"":250,""button"":""right"",""buttons"":0,""clickCount"":1}");
+                    await waitFor("released()");
+                    await page.ExecuteScriptAsync("window.releasedVacuum=released()");
+                    // Walk into the first shaft with real keys. Measure the displayed
+                    // countdown using WebView's clock, independent of the frame rate.
+                    await page.ExecuteScriptAsync(@"window.fallTimes = [];
+                        new MutationObserver(() => fallTimes.push(performance.now()))
+                        .observe(document.querySelector('#respawn'),{attributes:true,attributeFilter:['hidden']});");
+                    foreach (string key in new [] {"W","A"})
+                        await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                            @"{""type"":""keyDown"",""code"":""Key" + key + @""",""key"":""" + key.ToLowerInvariant() + @"""}");
+                    for(int i=0;i<160;i++){
+                        await System.Threading.Tasks.Task.Delay(60);
+                        if(await page.ExecuteScriptAsync("fallTimes.length>=2")=="true")break;
+                    }
+                    foreach (string key in new [] {"W","A"})
+                        await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                            @"{""type"":""keyUp"",""code"":""Key" + key + @""",""key"":""" + key.ToLowerInvariant() + @"""}");
+                    File.WriteAllText(FALL,await page.ExecuteScriptAsync(@"({
+                        elapsed: fallTimes[1]-fallTimes[0],
+                        recovered: document.querySelector('#respawn').hidden && !!document.querySelector('#reticle.ready'),
+                        haslock: !!document.pointerLockElement
+                    })"));
+                    // Forward is the fifth mouse button (DOM button 4, buttons bit 16).
+                    // Strafe, slide with the side button, then hold Space for a second hop.
+                    await page.ExecuteScriptAsync(@"window.moves=new Set();
+                        new MutationObserver(()=>moves.add(document.querySelector('#momentum').dataset.move))
+                        .observe(document.querySelector('#momentum'),{attributes:true,attributeFilter:['data-move']});");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyDown"",""code"":""KeyD"",""key"":""d""}");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mousePressed"",""x"":400,""y"":250,""button"":""forward"",""buttons"":16,""clickCount"":1}");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mouseReleased"",""x"":400,""y"":250,""button"":""forward"",""buttons"":0,""clickCount"":1}");
+                    await waitFor("moves.has('slide')");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyDown"",""code"":""Space"",""key"":"" ""}");
+                    await waitFor("moves.has('hop')");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyUp"",""code"":""Space"",""key"":"" ""}");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyUp"",""code"":""KeyD"",""key"":""d""}");
+                    // Keep Shift held long enough to catch a duplicate vacuum binding.
+                    await page.ExecuteScriptAsync("moves.delete('dash')");
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyDown"",""code"":""ShiftLeft"",""key"":""Shift"",""windowsVirtualKeyCode"":16,""modifiers"":8}");
+                    await waitFor("moves.has('dash')");
+                    await System.Threading.Tasks.Task.Delay(480);
+                    File.WriteAllText(MOVES,await page.ExecuteScriptAsync(@"({
+                        buttons: buttonsSeen, moves: Array.from(moves),
+                        vacuum: heldVacuum, released: releasedVacuum,
+                        shiftVacuum: !released(), haslock: !!document.pointerLockElement
+                    })"));
+                    await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyUp"",""code"":""ShiftLeft"",""key"":""Shift"",""windowsVirtualKeyCode"":16}");
                     BeginInvoke(new MethodInvoker(Close));
                 } catch(Exception ex) { Launcher.Report(ex); }
             };
-            page.Navigate(GameUrl);'''.replace('REPORT',literal(work/'check.json')).replace('SNAPSHOT',literal(work/'view.png')))
+            page.Navigate(GameUrl);'''.replace('REPORT',literal(work/'check.json')).replace('SNAPSHOT',literal(work/'view.png')).replace('MOVES',literal(work/'moves.json')).replace('FALL',literal(work/'fall.json')))
 (work/'Check.cs').write_text(source)
 package(game,root/'tools/game.ico',work/'Check.exe',work/'Check.cs')
 opts=STARTUPINFO()
@@ -46,3 +119,16 @@ run([work/'Check.exe'],cwd=work,startupinfo=opts,timeout=30,check=True)
 info=loads((work/'check.json').read_text())
 print(info)
 assert info['webgl'] and info['loaded'] and info['fonts'] and info['cave']=='Glimmer Grotto'
+assert info['target']=='Aquamarine' and info['reticle']=='ready'
+assert 0 < float(info['health'].rstrip('%')) < 100
+assert info['haslock'], 'WebView2 did not grant mouse capture'
+fall=loads((work/'fall.json').read_text())
+print('WebView2 respawn',fall)
+assert fall['recovered'] and fall['haslock'] and abs(fall['elapsed']-3000)<200
+controls=loads((work/'moves.json').read_text())
+print('WebView2 controls',controls)
+assert controls['haslock'], 'Lost mouse capture during input checks'
+assert 2 in controls['buttons'] and controls['vacuum'] and controls['released'], 'Right mouse vacuum hold or release failed'
+assert 4 in controls['buttons'], 'Forward mouse button did not reach WebView2 as DOM button 4'
+assert all(action in controls['moves'] for action in ('slide','jump','hop')), 'Side-button slide and bunnyhop sequence failed'
+assert 'dash' in controls['moves'] and not controls['shiftVacuum'], 'Shift must dash without using the vacuum'

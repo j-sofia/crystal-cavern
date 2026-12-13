@@ -1,47 +1,57 @@
-import * as T from 'three';
-import {makeScene,makeEffects,clamp,sin,cos} from './graphics.js';
-import {FollowCamera,Sector} from './motion.js';
+import {makeScene,makeEffects,clamp,sin,cos,rgb} from './graphics.js';
+import {FirstPerson,SpeedLines,Aim,Sector,eyeHeight,direction,bearing,signed} from './motion.js';
+import {RUN,DASH_TIME,JUMP_SPEED,advance,resetMotion,startDash,queueSlide,queueJump} from './movement.js';
+import {WeakSpots,shiftSpot,QuestMarker} from './weakspots.js';
+import {floorY,constrain,isInside,drapeBillboard,pits,ledges,wallContact,isPit} from './terrain.js';
 import {createWorld,campX,campZ,bounds} from './world.js';
 import {buildNodes,animateNodes,releaseNodes} from './crystals.js';
-import {createMiner} from './miner.js';
-import {createCamp} from './camp.js';
+import {createViewmodel} from './viewmodel.js';
+import {controls} from './input.js';
+import {Guide} from './route.js';
+import {Radar} from './radar.js';
+import {createCamp,keeperPoint} from './camp.js';
 import {GemField} from './gems.js';
 import {Sound} from './sound.js';
 import {hud,$} from './ui.js';
 import {load,write,tools,defaults,number,reach,power,saleValue} from './progress.js';
 import {caves,cleared,canUnlock,routes} from './expedition.js';
 import {initPuzzle,tickPuzzle,dashPuzzle,strikePuzzle,setCone} from './challenges.js';
-import {approach} from './route.js';
 
 function start(){
   const save=load(),audio=new Sound();
   audio.setMuted(save.muted);
   const canvas=$('cave'),view=makeScene(canvas);
-  const {camera,renderer,scene}=view,rig=new FollowCamera(view,bounds),fx=makeEffects(scene);
-  const hero={x:0,z:0,yaw:.38,walk:0,swing:0,step:0,dash:0,cd:0};
-  const maskCenter=new T.Vector3();
-  const cone={},camp=createCamp(),miner=createMiner(),gems=new GemField(scene,fx);
-  const arcs=Array.from({length:4},()=>new Sector(scene,true));
+  const {camera,renderer,scene}=view,rig=new FirstPerson(camera),fx=makeEffects(scene);
+  const hero={x:0,z:0,yaw:0,pitch:0,swing:0};
+  const lines=new SpeedLines(scene),aim=new Aim(),radar=new Radar($('radar'));
+  const ground=(x,z)=>floorY(save.cave,x,z);
+  const guide=new Guide(blocked,bounds),spots=new WeakSpots(scene);
+  const marker=new QuestMarker(scene),stall={x:campX,z:campZ+.34,y:4.55};
+  const counter={x:campX+.25,z:campZ+2.54,shop:true};
+  const atShop=()=>Math.hypot(hero.x-counter.x,hero.z-counter.z)<2.38;
+  const cone={},camp=createCamp(),hands=createViewmodel(),gems=new GemField(scene,fx);
+  const arcs=Array.from({length:4},()=>new Sector(scene));
   camp.root.position.set(campX,0,campZ);camp.root.rotation.y=.135;
-  scene.add(miner.root,camp.root);
+  scene.add(camp.root);
   const trial={active:false,values:[0,0,0],ms:0,record:false};
   const ui=hud(save,command,renderer,trial);
   const stat=i=>power(save,i);
   let world,nodes,time=0,shake=0,mode='',moving=false,dirty=false,lost=false,done=false;
-  let lastBreak=-100,path=[],focus=null,target=null,swingAt=null,mouseHit=false,mouseVac=false;
-  let gain=0,gainAge=0,boost=0,caption=0,dashX=0,dashZ=0,dashHit=false,winTimer=0,emptySwings=0;
-  let marking=false,stuck=0,strikeOnce=false,obstacles=[];
-  const keys=new Set(),pointer=new T.Vector2();
-  const key=(...codes)=>codes.some(c=>keys.has(c));
-  const ray=new T.Raycaster(),proj=new T.Vector3(),flat=new T.Plane(new T.Vector3(0,1,0),0);
-  const screen=(x,y,z)=>{
-    proj.set(x,y,z).project(camera);
-    return [(1+proj.x)*innerWidth*.5,(1-proj.y)*innerHeight*.5];
-  };
-  function stopWalk(){focus=null;path=[];stuck=0;}
-  function clearInput(){
-    keys.clear();mouseHit=false;mouseVac=false;strikeOnce=false;stopWalk();audio.setVacuum(false);
-  }
+  let lastBreak=-100,lastPickup=0,gain=0,gainAge=0,boost=0,winTimer=0,emptySwings=0;
+  let toolSwap=0,shopping=false,marking=false,selected=-1,obstacles=[],resumeLock=false,focus=null;
+  let entry,falling=0;
+  const input=controls(canvas,save,audio,{
+    playing:()=>!mode&&!moving&&!falling,menu:()=>mode,command,dash,focus:faceGoal,bindInput:ui.bindInput,
+    jump:()=>queueJump(hero),slide:()=>queueSlide(hero),
+    look:(turn,tilt)=>{focus=null;rig.look(hero,turn,tilt);},
+    clear:()=>{
+      focus=null;hero.swing=hero.jumpQueue=hero.slideQueue=0;cone.active=false;
+      toolSwap=0;audio.setSlide(0);gems.release();
+    }
+  });
+  const distance=n=>Math.hypot(n.x-hero.x,n.z-hero.z);
+  const cooldown=()=>1.32/(1+stat(3)/100);
+  const clearInput=()=>input.reset();
   function persist(){
     if(!write(save)&&!lost){
       lost=true;ui.toast('Local saving unavailable in this window',4);
@@ -49,7 +59,7 @@ function start(){
     dirty=false;
   }
   function loadCave(){
-    clearInput();
+    clearInput();hideCountdown();
     if(world){
       scene.remove(world.root,...nodes.map(n=>n.mesh));world.dispose();releaseNodes(nodes);
     }
@@ -58,31 +68,79 @@ function start(){
     world=createWorld(save.cave,nodes);
     obstacles=world.islands.map(([x,z,r])=>[x,z,r*1.31+.22]).concat(world.props);
     scene.add(world.root,...nodes.map(n=>n.mesh));
-    gems.clear();audio.setCave(save.cave);
-    Object.assign(hero,{x:0,z:0,yaw:.38,walk:0,swing:0,dash:0,cd:0});
-    shake=gain=gainAge=boost=caption=emptySwings=0;marking=false;
-    done=cleared(save);target=swingAt=null;$('gain').textContent='';
-    rig.snap(0,0);ui.refresh();
+    for(const f of Object.values(fx))if(f.floor)drapeBillboard(f,save.cave);
+    nodes.filter(n=>n.kind).forEach((n,i)=>arcs[i].place(n,3.53,ground));
+    spots.reset();marker.hide();shopping=false;
+    gems.clear(save.cave,ground);audio.setCave(save.cave);
+    scene.fog.color.setRGB(...rgb(caves[save.cave].mist,.48),'srgb');
+    resetMotion(hero);
+    Object.assign(hero,{x:-1.52,z:1.17,swing:0});
+    shake=gain=gainAge=boost=emptySwings=0;lastBreak=-100;marking=false;selected=-1;
+    done=cleared(save);$('gain').textContent='';
+    rig.reset();
+    if(nodes[0].kind){
+      // Jade Hollow and Echo Ruins start on the other side of the gallery.
+      const n=nodes[1],d=distance(n);
+      hero.x=n.x+(hero.x-n.x)*4.49/d;
+      hero.z=n.z+(hero.z-n.z)*4.49/d;
+      rig.face(hero,n);hero.pitch=.014;
+    }
+    else{
+      hero.yaw=bearing(hero,nodes[0])-.065;
+      hero.pitch=.016;
+    }
+    hero.floor=ground(hero.x,hero.z);
+    entry={x:hero.x,z:hero.z,yaw:hero.yaw,pitch:hero.pitch,floor:hero.floor};
+    ui.refresh();
   }
   function open(page){
+    if(page&&!mode)resumeLock=input.captured();
     clearInput();mode=page;ui.show(page);
-    audio.setPaused(['pause','confirm'].includes(mode)||document.hidden);
+    if(page)input.release();
+    else{
+      canvas.focus({preventScroll:true});
+      if(resumeLock)input.capture();
+      resumeLock=false;
+    }
+    audio.setPaused(['pause','confirm','bindings'].includes(mode)||document.hidden);
     if(dirty)persist();
   }
   function transfer(fn){
     moving=true;clearInput();$('curtain').classList.add('fade');
     setTimeout(()=>{
       fn();moving=false;last=performance.now();
+      if(!mode)frame(.001);
       requestAnimationFrame(()=>$('curtain').classList.remove('fade'));
     },220);
   }
+  // Trading uses a broad area in front of the stall. Equipment requires a
+  // direct look at the animated shopkeeper, even with an empty backpack.
+  function facingKeeper(){
+    const p=keeperPoint(camp),x=p.x-hero.x,y=p.y-eyeHeight(hero),z=p.z-hero.z;
+    const along=(x*sin(hero.yaw)+z*cos(hero.yaw))*cos(hero.pitch)+y*sin(hero.pitch);
+    return along>0&&x*x+y*y+z*z-along*along<.7**2;
+  }
+  function sellPack(){
+    const cash=saleValue(save);
+    save.coins+=cash;save.earned+=cash;save.count=save.value=0;
+    gain=gainAge=0;$('gain').textContent='';ui.refresh();persist();
+    ui.toast('Sold for '+number(cash)+' coins!',1.9);audio.play('sell');
+    gems.burst(hero.x+sin(hero.yaw)*1.65,hero.z+cos(hero.yaw)*1.65,1.17,0xffc634,32,.52);
+    gems.ring(hero.x,hero.z,0xffc22f);
+    ui.float('+'+number(cash),innerWidth*.5,innerHeight*.34,'#ffda62');
+    return cash;
+  }
   function command(id,n){
-    if(moving)return;
+    if(moving||falling&&!mode&&id!=='pause'&&id!=='audio')return;
+    if(id==='bindingsChanged'){persist();ui.relabel();audio.play('click');return;}
+    if(id==='fullscreenFailed'){ui.toast('Fullscreen is unavailable in this window');return;}
+    if(id==='close'&&mode==='bindings'){open('pause');audio.play('click');return;}
     if(id==='close'||id===mode){open('');audio.play('click');return;}
     if(id==='audio'){
       save.muted=!save.muted;audio.setMuted(save.muted);persist();ui.refresh();audio.play('click');
-    }else if(['pause','upgrades','caves','confirm','journal'].includes(id)){
+    }else if(['pause','caves','confirm','journal','bindings'].includes(id)){
       audio.play('click');open(id);
+      if(id==='pause'&&n===true)resumeLock=true;
     }else if(id==='trial'&&mode==='journal'&&cleared(save)){
       open('');
       if(trial.active){trial.active=false;ui.refresh();ui.toast('Time trial ended');}
@@ -90,28 +148,30 @@ function start(){
         Object.assign(trial,{active:true,ms:0,record:false,values:[0,0,0]});
         loadCave();marking=true;audio.play('travel');
       });
-    }else if(id==='steady'){
-      save.steady=!save.steady;persist();ui.show(mode);
+    }else if(['steady','inverted','radar'].includes(id)){
+      save[id]=!save[id];persist();ui.show(mode);
+    }else if(id==='sensitivity'||id==='fov'){
+      save[id]=n;persist();
+    }else if(id==='selectQuest'&&!mode){
+      const off=marking&&questIndex()===n&&!shopping;
+      shopping=false;focus=null;marking=!off;selected=off?-1:n;
+      audio.play('click');
     }else if(id==='track'){
+      shopping=false;selected=-1;focus=null;
       if(mode==='journal'){open('');marking=true;}else marking=!marking;
-      audio.play('click');ui.toast(marking?'Tracking the nearest target':'Tracker off',1.1);
-    }else if(id==='sell'&&!mode){
-      if(!save.count){ui.toast('Your backpack is empty');return;}
-      const sell=()=>{
-        const cash=saleValue(save);
-        save.coins+=cash;save.earned+=cash;save.count=save.value=0;
-        gain=gainAge=0;$('gain').textContent='';ui.refresh();persist();
-        ui.toast('Sold for '+number(cash)+' coins!',1.9);audio.play('sell');
-        gems.burst(hero.x,hero.z,1.3,0xffc634,42,.8);
-        gems.ring(hero.x,hero.z,0xffc22f);
-        ui.float('+'+number(cash),...screen(hero.x,2.5,hero.z),'#ffda62');
-      };
-      if(Math.hypot(hero.x-campX,hero.z-campZ)<3.9)sell();
-      else transfer(()=>{
-        Object.assign(hero,{x:campX+.46,z:campZ+2.71,yaw:.21,swing:0,dash:0});
-        target=swingAt=null;rig.snap(hero.x,hero.z);sell();
-      });
-    }else if(id==='buy'&&mode==='upgrades'){
+      audio.play('click');if(!marking)ui.toast('Tracker off',.9);
+    }else if(id==='shopRoute'&&!mode&&!atShop()){
+      shopping=!shopping;focus=null;
+      ui.toast(shopping?'Follow the lights to the shop':'Shop trail off',1.5);
+    }else if(id==='sell'&&!mode&&atShop()){
+      const owner=facingKeeper();
+      const cash=save.count?sellPack():0;
+      if(owner){
+        open('upgrades');
+        if(cash)ui.receipt(cash);
+        else audio.play('click');
+      }else if(!cash)ui.toast('Aim at the shopkeeper for upgrades',1.6);
+    }else if(id==='buy'&&mode==='upgrades'&&atShop()){
       const price=tools[n]?.cost[save.levels[n]];
       if(price&&save.coins>=price){
         save.coins-=price;save.levels[n]++;ui.refresh();persist();
@@ -125,18 +185,26 @@ function start(){
       audio.play(locked?'unlock':'travel');
       transfer(()=>{loadCave();ui.toast(locked?caves[n].name+' unlocked!':caves[n].name);});
     }else if(id==='reset'&&mode==='confirm'){
-      trial.active=false;Object.assign(save,defaults());winTimer=0;audio.setMuted(false);persist();open('');
+      trial.active=false;Object.assign(save,defaults(),{bindings:save.bindings});winTimer=0;audio.setMuted(false);persist();open('');
       transfer(loadCave);
     }
   }
 
-  const arrows=()=>[+key('ArrowRight')-key('ArrowLeft'),+key('ArrowDown')-key('ArrowUp')];
-  const shift=()=>key('ShiftLeft','ShiftRight','KeyR');
-  function directions(){
-    const [x,z]=shift()?[0,0]:arrows();
-    return rig.flat(clamp(x+key('KeyD')-key('KeyA'),-1,1),clamp(z+key('KeyS')-key('KeyW'),-1,1));
+  function suspend(){
+    clearInput();
+    if(dirty)persist();
+    if(!mode&&!moving)open('pause');
+    audio.setPaused(true);
   }
-  const distance=n=>Math.hypot(n.x-hero.x,n.z-hero.z);
+  addEventListener('blur',suspend);
+  addEventListener('focus',()=>audio.setPaused(['pause','confirm','bindings'].includes(mode)));
+  addEventListener('pagehide',()=>{if(dirty)persist();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)suspend();
+    else audio.setPaused(['pause','confirm','bindings'].includes(mode));
+    last=performance.now();
+  });
+
   function nearest(reach,test=()=>true){
     let best=null;
     for(const n of nodes){
@@ -146,162 +214,128 @@ function start(){
     }
     return best;
   }
-  function dash(){
-    if(hero.cd>0||mode||moving)return;
-    let [dx,dz]=directions();
-    if(!dx&&!dz){
-      const goal=nearest(5.42,n=>n.kind);
-      if(goal){dx=goal.x-hero.x;dz=goal.z-hero.z;}
-    }
-    const len=Math.hypot(dx,dz);
-    dashX=len?dx/len:sin(hero.yaw);dashZ=len?dz/len:cos(hero.yaw);
-    hero.dash=.19;hero.cd=1.32/(1+stat(3)/100);dashHit=false;
-    audio.play('dash');stopWalk();gems.ring(hero.x,hero.z,0x6ee1ff,3.4);
-  }
-  const shortcuts={KeyE:'sell',KeyU:'upgrades',KeyM:'caves',KeyB:'audio',KeyJ:'journal',KeyQ:'track'};
-  addEventListener('keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey)return;
-    if(e.code==='Space'&&!mode)e.preventDefault();
-    if(e.repeat||moving)return;
-    audio.unlock();
-    if(e.code==='Escape'||e.code==='KeyP'){command(mode?'close':'pause');return;}
-    const action=shortcuts[e.code];
-    if(action&&(!mode||mode===action||action==='audio')){command(action);return;}
-    if(mode)return;
-    if(e.code==='Space')dash();
-    keys.add(e.code);
-    if(e.code==='KeyF'){strikeOnce=true;stopWalk();}
-    if(directions().some(Boolean))stopWalk();
-  });
-  addEventListener('keyup',e=>keys.delete(e.code));
-  addEventListener('contextmenu',e=>e.preventDefault());
-  addEventListener('pointerdown',()=>audio.unlock(),true);
-  canvas.addEventListener('wheel',e=>{
-    if(mode)return;
-    e.preventDefault();rig.zoom=clamp(rig.zoom*Math.exp(-e.deltaY*.00086),.81,1.42);
-  },{passive:false});
-  function remember(e){pointer.set(e.clientX*2/innerWidth-1,1-e.clientY*2/innerHeight);}
-  function floorPoint(){
-    ray.setFromCamera(pointer,camera);
-    return ray.ray.intersectPlane(flat,new T.Vector3());
-  }
-  function cast(relicOnly=false){
-    ray.setFromCamera(pointer,camera);
-    const hits=ray.intersectObjects(nodes.filter(n=>n.hp&&n.growth>.88&&(!relicOnly||n.kind)).map(n=>n.mesh),true);
-    for(const hit of hits){
-      let m=hit.object;
-      while(m.parent!==scene&&m.parent&&m.visible)m=m.parent;
-      if(m.visible&&m.parent===scene)return nodes.find(n=>n.mesh===m);
-    }
-    return null;
-  }
-  addEventListener('pointermove',e=>{
-    remember(e);
-    if(e.target===canvas&&!mode&&!moving)canvas.style.cursor=mouseVac?'crosshair':cast()?'pointer':'default';
-  });
-  canvas.addEventListener('pointerdown',e=>{
-    if(mode||moving)return;
-    remember(e);
-    if(e.button===2){mouseVac=true;canvas.style.cursor='crosshair';return;}
-    if(e.button!==0)return;
-    let n=cast();
-    if(n){
-      stopWalk();focus=n;mouseHit=true;
-      path=approach(hero,n,2.45,blocked,bounds);
-    }else if(nearest(3.36)){
-      stopWalk();mouseHit=true;strikeOnce=true;
-    }else{
-      let p=floorPoint();
-      if(p){stopWalk();path=approach(hero,p,.32,blocked,bounds);}
-    }
-  });
-  addEventListener('pointerup',e=>{
-    if(e.button===0)mouseHit=false;
-    if(e.button===2){mouseVac=false;canvas.style.cursor='default';}
-  });
-  addEventListener('pointercancel',clearInput);
-  addEventListener('blur',()=>{clearInput();if(dirty)persist();audio.setPaused(true);});
-  addEventListener('focus',()=>audio.setPaused(['pause','confirm'].includes(mode)));
-  addEventListener('pagehide',()=>{if(dirty)persist();});
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){clearInput();if(dirty)persist();}
-    audio.setPaused(document.hidden||['pause','confirm'].includes(mode));last=performance.now();
-  });
 
-  function aim(x,z,dt,speed=22){
-    const d=Math.atan2(x,z)-hero.yaw;
-    hero.yaw+=Math.atan2(sin(d),cos(d))*(1-Math.exp(-dt*speed));
-  }
-  function obstaclesAt(x,z,visit){
-    for(const n of nodes)if(n.hp&&n.growth>.18&&visit(n.x,n.z,1.49*n.s+.32,n))return true;
+  function collision(x,z,visit){
+    for(const n of nodes)if(n.hp&&n.growth>.18&&visit(n.x,n.z,n.kind?2.2:1.64*n.s+.42,n))return true;
     for(const [ox,oz,r] of obstacles)if(visit(ox,oz,r))return true;
-    return visit(clamp(x,campX-1.74,campX+1.74),clamp(z,campZ-1.05,campZ+1.18),.68);
+    return visit(clamp(x,campX-1.87,campX+1.87),clamp(z,campZ-1.26,campZ+1.38),.85);
   }
   function blocked(x,z,margin){
-    if(Math.abs(x)>bounds.x||z<bounds.zMin||z>bounds.zMax)return true;
-    return obstaclesAt(x,z,(ox,oz,r)=>(x-ox)**2+(z-oz)**2<(r+margin)**2);
+    if(!isInside(save.cave,x,z)||isPit(save.cave,x,z,.36+margin))return true;
+    // Check the actual drop at the cliff, including its tapered ends.
+    // Keep enough room for a walking turn on either side of the lip.
+    for(const [cx,cz,nx,nz,width] of ledges[save.cave]){
+      const dx=x-cx,dz=z-cz,along=dx*nz-dz*nx,r=.32+margin;
+      if(Math.abs(dx*nx+dz*nz)>r||Math.abs(along)>width+r)continue;
+      const t=Math.sign(along)*Math.max(0,Math.abs(along)-r);
+      const u=cx+nz*t,v=cz-nx*t;
+      if(ground(u+nx*.01,v+nz*.01)-ground(u-nx*.01,v-nz*.01)>.12)return true;
+    }
+    return collision(x,z,(ox,oz,r)=>(ox-x)**2+(oz-z)**2<(r+margin)**2);
   }
-  function move(dt){
-    const [dx,dz]=directions(),dist=Math.hypot(dx,dz);
-    let ux=dist?dx/dist:0,uz=dist?dz/dist:0;
-    if(dist||focus&&!focus.hp)stopWalk();
-    while(path.length&&distance(path[0])<.16)path.shift();
-    const waypoint=path[0];
-    if(waypoint){
-      let d=distance(waypoint);
-      ux=(waypoint.x-hero.x)/d;uz=(waypoint.z-hero.z)/d;
-      const end=path[path.length-1];fx.circle.add(end.x,.048,end.z,.89,.89,0xa5f9ff,.63);
-    }
-    let speed=5.17*(1+stat(3)/100);
-    if(waypoint)speed=Math.min(speed,distance(waypoint)/dt);
-    hero.cd=Math.max(0,hero.cd-dt);
-    const dashing=hero.dash>0;
-    if(dashing){
-      ux=dashX;uz=dashZ;speed=19*Math.min(1,hero.dash/dt);
-      hero.dash=Math.max(0,hero.dash-dt);
-      fx.glow.add(hero.x,.57,hero.z,2,1.57,0x4ee6ff,.66);
-      gems.burst(hero.x,hero.z,.39,0x66dcff,2,.55);
-    }
-    const oldX=hero.x,oldZ=hero.z;
-    if(ux||uz){
-      hero.x+=ux*speed*dt;hero.z+=uz*speed*dt;
-      if(!mouseVac&&!(shift()&&arrows().some(Boolean)))aim(ux,uz,dt);
-      hero.step-=dt;
-      if(hero.step<=0){hero.step=.243;audio.play('step');}
-    }
-    obstaclesAt(hero.x,hero.z,(x,z,r,n)=>{
-      const dx=hero.x-x,dz=hero.z-z,d=Math.hypot(dx,dz);
-      if(d<r){
-        if(dashing&&!dashHit&&n?.kind&&n.growth>.88&&dashX*dx+dashZ*dz<0){
-          dashHit=true;respond(n,dashPuzzle(n));
+  function questIndex(){
+    if(selected>=0)return selected;
+    const g=trial.active?routes[save.cave]:caves[save.cave].goal;
+    const r=trial.active?trial.values:save.records[save.cave];
+    return r[0]<g[0]?0:r[1]<g[1]?1:2;
+  }
+  // Pick a real loose gem and keep it selected as the player approaches.
+  // When none remain, the packing quest leads to another mineral deposit.
+  let loose=null;
+  function objective(){
+    if(focus?.hp&&input.key('focus'))return focus;
+    const index=questIndex();
+    if(index===2){
+      if(!loose||loose.pull||!gems.items.includes(loose)){
+        let best=Infinity;loose=null;
+        for(const gem of gems.items){
+          if(!gem.worth||gem.pull)continue;
+          const d=(gem.x-hero.x)**2+(gem.z-hero.z)**2;
+          if(d<best){best=d;loose=gem;}
         }
-        hero.x=x+(d?dx/d:0)*r;hero.z=z+(d?dz/d:1)*r;
       }
-    });
-    hero.x=clamp(hero.x,-bounds.x,bounds.x);hero.z=clamp(hero.z,bounds.zMin,bounds.zMax);
-    const walking=Math.hypot(hero.x-oldX,hero.z-oldZ)>.004;
-    stuck=waypoint&&!walking?stuck+dt:0;
-    if(stuck>.22||!waypoint&&focus&&distance(focus)>3.25){stopWalk();ui.toast('Walk closer to reach this spot',1.5);}
-    hero.walk=clamp(hero.walk+(walking?dt*9:-dt*10));
+      if(loose)return loose;
+    }
+    return nearest(Infinity,n=>index===0?n.kind:index===1?n.tier===2:!n.kind);
+  }
+  function faceShop(){
+    const nearEdge=blocked(hero.x,hero.z,.22);
+    const target=guide.path.find(p=>distance(p)>(nearEdge?.23:.68))||counter;
+    hero.yaw=bearing(hero,target);
+    hero.pitch=-.48;
+  }
+  function faceGoal(){
+    if(shopping){faceShop();return;}
+    if(atShop()){
+      const p=keeperPoint(camp);
+      focus=null;hero.yaw=bearing(hero,p);
+      hero.pitch=Math.atan2(p.y-eyeHeight(hero),distance(p));
+      return;
+    }
+    marking=true;
+    focus=aim.inRange&&aim.node?.puzzle?.arc?aim.node:objective();
+    if(focus&&!focus.mesh){
+      hero.yaw=bearing(hero,focus);
+      hero.pitch=clamp(Math.atan2(focus.y-eyeHeight(hero),distance(focus)),-1.47,1.47);
+      focus=null;
+    }else if(focus)rig.face(hero,focus);
+  }
+  function dash(){
+    if(hero.cd>0||mode||moving)return;
+    const [right,forward]=input.axes();
+    let [dx,dz]=direction(hero.yaw,right,forward);
+    if(!right&&!forward){
+      const n=aim.node;
+      const yaw=n?.kind&&aim.distance<6.38?bearing(hero,n):hero.yaw;
+      dx=sin(yaw);dz=cos(yaw);
+    }
+    if(startDash(hero,dx,dz,cooldown())){
+      audio.play('dash');gems.ring(hero.x,hero.z,0x6ee1ff,3.4);
+    }
+  }
+  const terrain={collision,bounds,groundY:ground,
+    pit:(x,z)=>pits[save.cave].find(([cx,cz,r])=>(cx-x)**2+(cz-z)**2<r*r),
+    wall:(x,z)=>wallContact(save.cave,x,z),
+    get ledges(){return ledges[save.cave];},
+    constrain:(x,z)=>constrain(save.cave,x,z),emit(event,value){
+    if(event==='wall'){
+      audio.play('jump');
+      gems.burst(hero.x-hero.kickX*.24,hero.floor+hero.height+.32,hero.z-hero.kickZ*.24,0x78ebff,11,.46);
+      return;
+    }
+    if(event==='impact'){respond(value,dashPuzzle(value));return;}
+    if(event==='land'||event==='slide'){
+      gems.burst(hero.x,hero.z,hero.floor+.12,event==='slide'?0x6ee1ff:0xd4c6a1,7,.33);
+    }
+    audio.play(event,value);
+  }};
+  function move(dt){
+    input.update(dt);
+    if(!input.key('focus')||!focus?.hp)focus=null;
+    const [right,forward]=input.axes();
+    if(shopping&&input.key('focus'))faceShop();
+    advance(hero,dt,{right,forward,jump:input.jump(),run:RUN*(1+stat(3)/100),focus},terrain);
+    if(hero.dash)gems.burst(hero.x,hero.z,hero.floor+hero.height+.39,0x66dcff,2,.55);
+    if(focus)rig.face(hero,focus);
   }
   function vacuum(dt){
-    const active=mouseVac||shift();
-    if(mouseVac){
-      // Aiming at the visible shell of a tall relic should hit its base too.
-      const point=cast(true)||floorPoint();
-      if(point&&distance(point)>.12)aim(point.x-hero.x,point.z-hero.z,dt,cone.active?36:1e5);
-    }else if(shift()){
-      const [ax,az]=arrows();
-      if(ax||az)aim(...rig.flat(ax,az),dt,cone.active?34:1e5);
+    const held=input.vacuum();
+    if(held){
+      // Suction interrupts even a wound-up strike. Consume taps made while
+      // the vacuum is held so putting it away cannot fire a delayed strike.
+      hero.swing=0;input.takePress();
     }
+    toolSwap=clamp(toolSwap+(held?4:-4)*dt);
+    const active=held&&toolSwap===1;
+    if(toolSwap>0)pose(dt,active);
     boost=Math.max(0,boost-dt);
-    setCone(cone,hero.x,hero.z,hero.yaw,reach(save.levels[2]),stat(2),active,boost>0);
+    setCone(cone,hero.x,hero.z,hero.yaw,reach(save.levels[2]),stat(2),active,boost>0,hero.pitch,camera.position.y,camera,hands.nozzle);
     audio.setVacuum(active,boost>0);
   }
   function shatter(n,bonus=false){
-    lastBreak=time;n.hp=0;n.flash=0;n.respawn=(n.kind?23:17)+Math.random()*8;n.growth=0;n.mesh.visible=false;
-    gems.scatter(n);shake=.19;target=null;audio.play('break');
-    ui.float(n.color[3],...screen(n.x,2.53,n.z),'#'+n.color[2].toString(16).padStart(6,'0'));
+    lastBreak=time;n.spot=null;n.hp=0;n.flash=0;n.respawn=(n.kind?23:17)+Math.random()*8;n.growth=0;n.mesh.visible=false;
+    gems.scatter(n);shake=.19;audio.play('break');
+    if(!bonus)ui.float(n.color[3],innerWidth*.5,innerHeight*.415,'#'+n.color[2].toString(16).padStart(6,'0'));
     const record=save.records[save.cave];
     if(n.kind){record[0]++;if(trial.active)trial.values[0]++;initPuzzle(n);}
     if(n.tier===2){record[1]++;if(trial.active)trial.values[1]++;}
@@ -313,60 +347,60 @@ function start(){
         boost=6;gems.ring(hero.x,hero.z,0xad6cff,30);
         ui.toast('Prism Surge!  ·  Wider suction for 6s',2.6);audio.play('resonance');
       }else if(save.smashes===1){
-        ui.toast('Hold right mouse and sweep over the gems',4.2);
+        ui.toast('Aim down and hold '+ui.control('vacuum','the vacuum')+' to collect',4.2);
       }
     }
-    if(focus===n)stopWalk();
     ui.refresh();dirty=true;
   }
-  function respond(n,event){
+  function respond(n,event,critical=false){
     if(!event)return;
-    target=n;caption=3;
+    ui.impact(critical?'critical':event);
     if(event==='blocked'){
       audio.play('shield');n.puzzle.blocked=.45;
-      if(focus===n)stopWalk();
       return;
     }
     if(event==='opened'||event==='progress'){
       audio.play('crack');shake=.085;gems.ring(n.x,n.z,0x6bfab4,4.72);
-      gems.burst(n.x,n.z,1.26,0x78ffd1,15,.68);
-      if(n.kind==='totem'&&focus===n)stopWalk();
+      gems.burst(n.x,n.z,n.y+1.26,0x78ffd1,15,.68);
       return;
     }
-    shake=.072;n.flash=.79;emptySwings=0;
-    const s=distance(n)||1;
-    gems.burst(n.x+(hero.x-n.x)/s*1.06,n.z+(hero.z-n.z)/s*1.06,1.21,n.color[1],17);
+    shake=critical?.116:.072;n.flash=.79;emptySwings=0;
+    if(critical){
+      audio.play('critical');
+      shiftSpot(n,blocked);
+    }
+    const pt=aim.point;
+    if(!n.kind)n.mesh.worldToLocal(n.mesh.material.uniforms.impact.value.copy(pt));
+    gems.burst(pt.x,pt.z,pt.y,critical?0xffb52a:n.color[1],critical?26:15,.72);
     if(n.hp<=0)shatter(n);
-    else audio.play('hit');
+    else if(!critical)audio.play('hit');
   }
   function strike(dt){
+    const n=aim.inRange?aim.node:null;
     if(hero.swing===0){
-      if(!(mouseHit||key('KeyF')||focus||strikeOnce))return;
-      if(focus&&path.length)return;
-      swingAt=focus||nearest(3.36);
-      if(!swingAt&&time-lastBreak<3.2){strikeOnce=false;return;}
-      const n=swingAt;
-      if(n?.kind==='totem'&&!n.puzzle.ready&&!focus&&!strikeOnce)return;
-      if(n?.kind&&n.puzzle.blocked>0&&!strikeOnce)return;
-      hero.swing=.001;strikeOnce=false;
+      if(!input.mine())return;
+      const press=input.takePress();
+      if(!n&&time-lastBreak<2&&!press)return;
+      if(n?.kind&&!press&&(!n.puzzle.ready&&n.kind==='totem'||n.puzzle.blocked>0))return;
+      hero.swing=.001;audio.play('swing');
     }
     const prev=hero.swing;
     hero.swing+=dt*(1+stat(4)/100)/.49;
-    const n=swingAt;
-    if(n&&n.hp&&!cone.active)aim(n.x-hero.x,n.z-hero.z,dt);
     if(prev<.49&&hero.swing>=.49){
-      if(n&&n.hp&&distance(n)<3.71){
-        if(n.kind)respond(n,strikePuzzle(n,hero,stat(0)));
-        else{n.hp=Math.max(0,n.hp-stat(0));respond(n,'hit');}
-      }else if(++emptySwings%4===1)ui.toast('Get closer to a crystal or relic',1.33);
+      if(n?.hp){
+        const critical=spots.hot,damage=stat(0)*(critical?2:1);
+        if(n.kind)respond(n,strikePuzzle(n,hero,damage),critical);
+        else{n.hp=Math.max(0,n.hp-damage);respond(n,'hit',critical);}
+      }else if(++emptySwings%4===1)ui.toast(aim.node?'Move closer to mine':'Aim at a crystal or relic',1.3);
     }
-    if(hero.swing>=1){hero.swing=0;swingAt=null;}
+    if(hero.swing>=1)hero.swing=0;
   }
   function pickup(worth){
     save.count++;save.gems++;save.records[save.cave][2]++;if(trial.active)trial.values[2]++;save.value+=worth;dirty=true;
-    gain++;gainAge=1.25;audio.play('collect');
+    gain++;gainAge=1.25;lastPickup=time;audio.play('collect');
+    if(save.gems===1)ui.toast('Follow the shop marker to sell your gems',3.4);
     if(save.count>=stat(1)){
-      ui.toast('Backpack full!  ·  Press E to sell',4);audio.play('full');
+      ui.toast('Backpack full!  ·  Sell at the shop',4);audio.play('full');
     }
   }
   function checkGoals(){
@@ -381,102 +415,139 @@ function start(){
     done=true;audio.play('seal');ui.refresh();
     gems.ring(hero.x,hero.z,0xffde76,14);
     if(save.cave===caves.length-1&&!save.won){save.won=true;winTimer=2.3;}
-    else ui.toast('Cave seal earned!  ·  Open the map with M',4);
+    else ui.toast('Cave seal earned!  ·  '+ui.control('caves','Open Caves','Open the map with '),4);
     persist();
   }
-  // Limit the cutaway to the miner's silhouette. The rest of the relic
-  // stays readable, including a weak point on its far side.
-  function cutaway(shader){
-    shader.uniforms.maskCenter={value:maskCenter};
-    const end=shader.fragmentShader.lastIndexOf('}');
-    shader.fragmentShader='uniform vec3 maskCenter;\n'+shader.fragmentShader.slice(0,end)+
-      'vec2 delta=(gl_FragCoord.xy-maskCenter.xy)/maskCenter.z;'+
-      'gl_FragColor.a*=mix(.11,1.,smoothstep(.70,1.25,length(delta*vec2(1.16,.86))));}';
-  }
-  const plain=()=>{};
-  function fadeObject(obj,dim){
-    if(!!obj.userData.dim===dim)return;
-    obj.userData.dim=dim;
-    obj.traverse(child=>{
-      if(!child.isMesh)return;
-      const m=child.material;
-      m.onBeforeCompile=dim?cutaway:plain;
-      m.transparent=dim;m.depthWrite=true;m.needsUpdate=true;
-    });
-  }
   function renderHud(dt){
-    const x=hero.x,z=hero.z;
-    ui.position('sell',...screen(campX,3.48,campZ+.47));
-    caption-=dt;
-    const puzzle=nearest(4.42,n=>n.kind);
-    const shown=target?.hp&&caption>0&&distance(target)<5?target:puzzle;
-    ui.health(shown,shown?screen(shown.x,shown.kind?3.92:shown.s*4.27+.43,shown.z):null);
+    const n=aim.node?.hp?aim.node:null;
+    ui.health(n,aim.distance,aim.inRange,hero);
+    const facing=(x,z,range,width)=>{
+      const dx=x-hero.x,dz=z-hero.z,forward=dx*sin(hero.yaw)+dz*cos(hero.yaw);
+      return forward>0&&forward<range&&Math.abs(dx*cos(hero.yaw)-dz*sin(hero.yaw))<width&&
+        Math.abs(camera.position.y+Math.tan(hero.pitch)*forward-1.82)<1.88;
+    };
+    const shop=atShop();
+    if(shop)shopping=false;
+    ui.shop(shop,shopping,signed(hero.yaw-bearing(hero,counter)),distance(counter),shop&&facingKeeper());
+    const lift=!n&&(save.cave===0||save.cave===6)&&facing(.65,-8.76,5.2,1.62);
+    $('lift').hidden=!lift;
     gainAge=Math.max(0,gainAge-dt);
     if(gainAge>0){
       $('gain').textContent='+'+number(gain);
       $('gain').style.opacity=clamp(gainAge*3);
-      ui.position('gain',...screen(x,2.73+.31*(1.25-gainAge),z));
     }else if(gain){gain=0;$('gain').textContent='';}
     if(trial.active)ui.timer();
-    if(marking){
-      const g=trial.active?routes[save.cave]:caves[save.cave].goal,r=trial.active?trial.values:save.records[save.cave];
-      const goal=r[0]<g[0]?nearest(55,n=>n.kind):r[1]<g[1]?nearest(55,n=>n.tier===2):nearest(55,n=>!n.kind);
-      if(goal){
-        const [gx,gy]=screen(goal.x,1.1,goal.z),[px,py]=screen(x,1.1,z);
-        ui.track(goal.color[3],Math.atan2(gy-py,gx-px),px,py,distance(goal));
-      }else ui.track('Regrowing…',0,innerWidth*.5,innerHeight*.5,0);
+    const goal=marking&&!shopping?objective():null;
+    const full=save.count>=stat(1);
+    ui.questSelection(marking?questIndex():-1);
+    marker.update(time,hero,full?stall:goal);
+    guide.update(time,hero,shopping?counter:goal,fx,ground);
+    if(marking&&!shopping){
+      if(goal)ui.track(goal.mesh?goal.color[3]:'Loose gems',signed(hero.yaw-bearing(hero,goal)),distance(goal));
+      else ui.track('Regrowing…',0,0);
     }else $('tracker').hidden=true;
+    $('radar').hidden=!save.radar;
+    if(save.radar)radar.draw(time,hero,nodes,obstacles,gems.items,shopping?counter:goal,cone,save.cave);
     $('vacuum').classList.toggle('active',cone.active);
+    $('reticle').classList.toggle('suction',cone.active);
     $('smash').classList.toggle('active',hero.swing>0);
     $('dash').classList.toggle('cool',hero.cd>0);
+    $('touchDash').classList.toggle('cool',hero.cd>0);
+    $('touchTrack').classList.toggle('tracking',marking);
+    $('dash').style.setProperty('--ready',100*(1-hero.cd/cooldown())+'%');
     $('surge').classList.toggle('powered',boost>0);
+    ui.motion(hero);
+    $('shade').style.opacity=save.steady?0:Math.max(rig.dash,.5*rig.rush);
+  }
+  function pose(dt,vacuum){
+    hands.update({time,dt,walk:hero.walk,stride:rig.stride,swing:hero.swing,vacuum,toolSwap,
+      reflectionColor:aim.node?.color[1]??caves[save.cave].mist,
+      reflectionStrength:.23+clamp(1.35-aim.distance*.17)+shake*6,
+      slide:hero.low,rise:hero.vy/JUMP_SPEED,land:hero.land,rush:rig.rush,lean:rig.lean,
+      dash:hero.dash/DASH_TIME,level:save.levels[0],boost,turn:rig.turn,tilt:rig.tilt,steady:save.steady,aspect:camera.aspect});
+    rig.turn=rig.tilt=0;
+  }
+  function draw(){
+    renderer.render(scene,camera);
+    hands.render(renderer);
+  }
+  function hideCountdown(){
+    falling=0;$('respawn').hidden=true;
+    document.body.classList.remove('falling');
+  }
+  function startFall(){
+    clearInput();
+    if(dirty)persist();
+    shopping=false;spots.reset();marker.hide();lines.mesh.visible=false;
+    falling=3;
+    document.body.classList.add('falling');
+    $('respawn').hidden=false;
+    fallFrame(0);
+  }
+  function fallFrame(elapsed){
+    // Run on unpaused wall time, independently of the physics timestep cap.
+    falling-=elapsed;
+    if(falling<=0){
+      hideCountdown();clearInput();
+      resetMotion(hero);Object.assign(hero,entry);
+      rig.reset();shake=gain=gainAge=0;$('gain').textContent='';
+      frame(.001);
+      return;
+    }
+    const age=3-falling,dark=clamp((age-.07)/.57);
+    $('seconds').textContent=String(Math.ceil(falling));
+    $('respawn').style.setProperty('--left',100*falling/3+'%');
+    $('respawn').style.setProperty('--dark',dark);
+    if(dark===1)return;
+    // Continue the actual trajectory without pulling the camera to the center.
+    camera.position.set(hero.x,eyeHeight(hero)+hero.vy*age-15*age*age,hero.z);
+    camera.rotation.set(hero.pitch,hero.yaw+Math.PI,0,'YXZ');
+    renderer.render(scene,camera);
   }
   function frame(dt){
     time+=dt;shake*=Math.exp(-dt*13);
     for(const effect of Object.values(fx))effect.clear();
-    move(dt);vacuum(dt);
+    move(dt);
+    if(hero.fallen){startFall();return;}
+    rig.update(dt,hero,shake,save);
+    lines.update(dt,hero,camera,rig,save.steady);
+    audio.setSlide(hero.slide?hero.low:0);
+    const x=hero.x,z=hero.z;
+    aim.cast(camera,hero,nodes,obstacles,camp.root.position,ground,terrain.pit);
+    vacuum(dt);
     let a=0;
     for(const n of nodes)if(n.kind){
       const visible=n.hp&&n.growth>.9;
       if(visible)respond(n,tickPuzzle(n,dt,hero,cone));
       const q=n.puzzle;
-      arcs[a++].show(visible&&q.arc>0,n.x,n.z,q.angle,q.arc,2.88,time,q.ready?0x62ffad:0xffbd50);
+      arcs[a++].show(visible&&q.arc>0,q.angle,q.arc,time,q.ready?0x62ffad:0xffbd50);
     }
-    strike(dt);
+    spots.update(time,dt,hero,camera,nodes,aim,toolSwap,fx);
+    if(!toolSwap){strike(dt);pose(dt,false);}
     const old=save.count;
-    gems.update(time,dt,hero,cone,stat(1)-old,pickup);
+    gems.update(time,dt,hero,cone,stat(1)-old,pickup,camera,hands.nozzle);
     if(save.count!==old)ui.count();
-    if(dirty){checkGoals();if(save.count===old)persist();}
-    const x=hero.x,z=hero.z;
-    miner.root.position.set(x,0,z);miner.root.rotation.y=hero.yaw;
-    miner.update({time,dt,walk:hero.walk,swing:hero.swing,vacuum:cone.active?1:0,dash:hero.dash/.19,level:save.levels[0]});
-    camp.update(time);animateNodes(nodes,fx,time,dt,x,z);world.update(time,x,z,fx);
-    const behind=(ox,oz,w,h)=>{
-      const dx=ox-x,dz=oz-z,view=dz*cos(rig.orbit)+dx*sin(rig.orbit);
-      return Math.abs(dx*cos(rig.orbit)-dz*sin(rig.orbit))<w&&view>.65&&view<h;
-    };
-    for(const n of nodes)fadeObject(n.mesh,behind(n.x,n.z,1.63*n.s,(n.kind?3.41:4.16)*n.s));
-    fadeObject(camp.root,behind(campX,campZ,2.84,5.2));
-    fx.shadow.add(x,.032,z,2.8,2.04,0x07071e,.92);
-    fx.shadow.add(x,.038,z,1.55,1.24,0x020313,.89);
-    fx.pool.add(x+sin(hero.yaw)*1.67,.048,z+cos(hero.yaw)*1.67,3.6,3.1,0xffcb6b,.185);
-    rig.update(dt,hero,shake,save.steady);
-    const [px,py]=screen(x,1.06,z),ratio=renderer.getPixelRatio();
-    maskCenter.set(px*ratio,(innerHeight-py)*ratio,innerHeight*ratio*rig.scale*.545/camera.top);
+    if(dirty){checkGoals();if(time-lastPickup>.18)persist();}
+    camp.update(time,hero.x-campX,hero.z-campZ);animateNodes(nodes,fx,time,dt,x,z);world.update(time,x,z,fx,camera.position.y);
+    const lx=x+sin(hero.yaw)*1.67,lz=z+cos(hero.yaw)*1.67;
+    fx.pool.add(lx,ground(lx,lz)+.048,lz,3.6,3.1,0xffcb6b,.185);
     renderHud(dt);
     for(const effect of Object.values(fx))effect.sync();
-    renderer.render(scene,camera);
+    draw();
     if(winTimer>0&&(winTimer-=dt)<=0){open('win');audio.play('win');}
   }
   let last=performance.now();
   function tick(now){
-    if(now-last<6.7){requestAnimationFrame(tick);return;}
+    if(now<=last){requestAnimationFrame(tick);return;}
     const elapsed=now-last,dt=clamp(elapsed*.001,.0001,.058);last=now;
     if(trial.active&&!moving&&!mode&&!document.hidden)trial.ms+=elapsed;
-    if(!moving&&!mode&&!document.hidden)frame(dt);
+    if(!moving&&!mode&&!document.hidden){
+      if(falling)fallFrame(elapsed*.001);
+      else frame(dt);
+    }
     requestAnimationFrame(tick);
   }
-  addEventListener('resize',()=>{if(mode)renderer.render(scene,camera);});
+  addEventListener('resize',()=>{if(mode){pose(0,false);draw();}});
   loadCave();frame(.01);$('loading').remove();last=performance.now();requestAnimationFrame(tick);
 }
 try{start();}catch(error){

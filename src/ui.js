@@ -1,18 +1,71 @@
+import {keyEditor} from './keyeditor.js';
 import {icon} from './icons.js';
+import {label,both,primary,keyName} from './bindings.js';
 import {tools,number,saleValue,reach} from './progress.js';
 import {caves,cleared,canUnlock,caveNo,goals,clockText,medal,routes} from './expedition.js';
-import {clamp} from './graphics.js';
+import {signed,bearing} from './motion.js';
 import {portrait} from './portrait.js';
 export const $=id=>document.getElementById(id);
 
 export function hud(save,command,renderer,trial){
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
-  for(const id of ['audio','upgrades','caves','pause','sell'])$(id).onclick=()=>command(id);
+  for(const id of ['audio','caves','pause'])$(id).onclick=()=>command(id);
+  const touch=()=>document.body.classList.contains('touch');
+  const editor=keyEditor(save,command);
+  const short=id=>label(save.bindings,id,true);
+  const moveKeys=()=>['forward','left','back','right'].map(short).join('');
+  const control=(id,fallback,prefix='')=>touch()||!primary(save.bindings,id)?fallback:prefix+label(save.bindings,id);
+  $('guide').onclick=()=>command('journal');
+  const questRows=[...$('questList').children];
+  questRows.forEach((row,i)=>row.onclick=()=>command('selectQuest',i));
+  $('sell').onclick=()=>{
+    if(!nearShop)command('shopRoute');
+    else if(touch())command('sell');
+  };
+  function relabel(){
+    const shortcut=(id,name)=>name+(primary(save.bindings,id)?' ['+both(save.bindings,id)+']':'');
+    for(const [id,action,name] of [['guide','journal','Field guide'],['quest','journal','Cave journal'],['audio','audio','Toggle sound'],['caves','caves','Cave map'],['tracker','focus','Face goal'],['sell','sell','Shop'],['trader','sell','Trade'],['lift','caves','Choose a cave']]){
+      const el=$(id),key=el.querySelector('kbd');
+      el.title=shortcut(action,name);
+      if(key){key.textContent=short(action);key.hidden=!primary(save.bindings,action);}
+    }
+    const controls=$('controls').children;
+    const move=moveKeys();
+    controls[0].querySelector('kbd').textContent=move.length>9?'↔':move;
+    controls[0].title=move;
+    for(const [i,id] of ['mine','vacuum','jump','slide','dash','track'].entries()){
+      const el=controls[i+1],code=primary(save.bindings,id),name=el.lastChild.textContent;
+      el.title=shortcut(id,name);
+      el.firstElementChild.outerHTML=code==='Mouse0'||code==='Mouse2'?'<i>'+icon(code==='Mouse0'?'left':'right')+'</i>':'<kbd>'+short(id)+'</kbd>';
+    }
+    nearShop=undefined;
+    questRows.forEach((row,i)=>{
+      const action='quest'+i,key=row.querySelector('kbd');
+      key.hidden=!primary(save.bindings,action);
+      key.textContent=short(action);
+    });
+    status();
+  }
+  function receipt(cash){
+    const note=document.createElement('div');
+    note.className='receipt';
+    note.textContent='Sold gems for '+number(cash)+' coins';
+    modal.querySelector('.balance').after(note);
+  }
+  $('tracker').onclick=()=>command('track');
   $('quest').onclick=()=>command('journal');
   const modal=$('modal'),overlay=$('overlay');
   modal.onclick=e=>{
     const button=e.target.closest('button');
-    if(button&&!button.disabled)command(button.dataset.act,+button.dataset.n);
+    if(!button||button.disabled)return;
+    if(modal.dataset.view==='bindings'&&editor.click(button))return;
+    command(button.dataset.act,+button.dataset.n);
+  };
+  modal.oninput=e=>{
+    const {dataset,value,nextElementSibling}=e.target;
+    if(!dataset.setting)return;
+    nextElementSibling.textContent=value+dataset.unit;
+    command(dataset.setting,+value);
   };
   overlay.onclick=e=>{if(e.target===overlay)command('close');};
   let toastTimer=0;
@@ -21,19 +74,33 @@ export function hud(save,command,renderer,trial){
     clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,secs*1000);
   }
   const compact=x=>x>=1e6?(x/1e6).toFixed(2).replace(/\.?0+$/,'')+'M':number(x);
-  let lastQuest='';
+  let selectedQuest=-1;
+  function questSelection(index){
+    if(selectedQuest===index)return;
+    selectedQuest=index;
+    status();
+  }
   function timer(){
     const text=clockText(trial.ms);
     if($('timer').textContent!==text)$('timer').textContent=text;
   }
   function status(){
     $('timer').hidden=!trial.active;
-    const task=goals(save,save.cave,trial).find(g=>g.value<g.total);
-    const text=task?task.name+'  '+number(task.value)+' / '+number(task.total):'Seal earned  ·  Time trial';
-    if(text!==lastQuest){
-      $('quest').innerHTML='<i></i>'+text+'<kbd>J</kbd>';
-      $('quest').classList.toggle('complete',!task);lastQuest=text;
-    }
+    const tasks=goals(save,save.cave,trial);
+    const complete=tasks.every(g=>g.value>=g.total);
+    const header=$('quest').querySelector('strong');
+    const title=trial.active?'Trial goals':complete?'Seal earned':'Quests';
+    if(header.textContent!==title)header.textContent=title;
+    $('quest').classList.toggle('complete',complete);
+    tasks.forEach(({name,value,total},i)=>{
+      const row=questRows[i],tracked=selectedQuest===i;
+      const [,label,count]=row.children,progress=number(value)+' / '+number(total);
+      if(label.textContent!==name)label.textContent=name;
+      if(count.textContent!==progress)count.textContent=progress;
+      row.classList.toggle('complete',value>=total);
+      row.setAttribute('aria-pressed',String(tracked));
+      row.title=(tracked?'Stop tracking ':'Track ')+name;
+    });
   }
   function refresh(){
     $('coins').textContent=number(save.coins);
@@ -53,52 +120,123 @@ export function hud(save,command,renderer,trial){
     $('fill').style.width=(100*save.count/cap)+'%';
     $('pack').title=number(saleValue(save))+' coins at the trading stall';
     $('pack').classList.toggle('full',save.count>=cap);
+
     $('sell').classList.toggle('ready',save.count>=cap);
+
     status();
+  }
+  let nearShop,routeOn,aimed,lastLoot,lastTouch;
+  function shop(near,route,angle,distance,owner){
+    const el=$('sell'),arrow=$('bearing'),name=$('shopLabel'),value=$('value'),trader=$('trader');
+    if(nearShop!==near||routeOn!==route||aimed!==owner||lastLoot!==save.count||lastTouch!==touch()){
+      nearShop=near;routeOn=route;aimed=owner;lastLoot=save.count;lastTouch=touch();
+      el.classList.toggle('here',near);el.classList.toggle('guiding',route);
+      el.disabled=near&&!touch();
+      arrow.hidden=near;
+      const key=primary(save.bindings,'sell');
+      const action=owner?(save.count?'Sell & upgrade':'Upgrades'):save.count?'Sell gems':'Shop';
+      el.title=near?action+(key?' ['+keyName(key)+']':''):route?'Hide shop trail':'Show shop trail';
+      const routeKey=primary(save.bindings,'shopRoute');
+      if(!near&&routeKey)el.title+=' ['+keyName(routeKey)+']';
+      el.querySelector('kbd').hidden=near?!key:!routeKey;
+      el.querySelector('kbd').textContent=short(near?'sell':'shopRoute');
+      name.textContent=near?(owner?'Upgrades':save.count?'Sell':'Shop'):'Shop';
+      trader.hidden=!near;
+      trader.classList.toggle('aimed',owner);
+      const hotkey=trader.querySelector('kbd');
+      hotkey.hidden=!key;
+      trader.querySelector('strong').textContent=owner||save.count?(touch()?'Tap '+name.textContent:action):'Shopkeeper';
+      trader.querySelector('small').textContent=!key&&!touch()?'Set a shop key in Key bindings':owner?'Shopkeeper':'Aim at the shopkeeper for upgrades';
+    }
+    const amount=near?(save.count?compact(saleValue(save)):''):Math.ceil(distance)+' m';
+    if(value.textContent!==amount)value.textContent=amount;
+    if(!near)arrow.style.transform='rotate('+angle+'rad)';
   }
   function float(text,x,y,color){
     const el=document.createElement('div');el.className='floater';el.textContent=text;
     Object.assign(el.style,{left:x+'px',top:y+'px',color});
     $('floaters').appendChild(el);setTimeout(()=>el.remove(),1100);
   }
-  let unit;
-  function scale(){unit=parseFloat(getComputedStyle(document.documentElement).fontSize);}
-  scale();addEventListener('resize',scale);
-  function position(id,x,y){
-    const el=$(id);
-    if(id==='sell'){
-      const left=clamp(x,4.05*unit,innerWidth-4.05*unit);
-      const topMin=left<16.7*unit?(save.smashes?13.05:10.54)*unit:Math.abs(left-innerWidth/2)<11*unit?8.7*unit:3*unit;
-      const top=clamp(y,topMin,innerHeight-8*unit);
-      el.classList.toggle('away',Math.abs(left-x)+Math.abs(top-y)>1.5*unit);
-      x=left;y=top;
-    }
-    el.style.left=x+'px';el.style.top=y+'px';
+  function impact(event){
+    const el=$('hitmark');
+    el.style.stroke=event==='critical'?'#ffdc37':event==='blocked'?'#ff9475':event==='opened'?'#7effc2':'white';
+    el.animate([{opacity:1,transform:'scale(.8)'},{opacity:0,transform:'scale(1.46)'}],{duration:245});
   }
-  function health(n,point){
+  const momentum=$('momentum'),speed=$('speed'),moveState=$('moveState');
+  const states={jump:'Jump',slide:'Slide',dash:'Dash',coast:'Glide',fall:'Falling',wall:'Wall jump'};
+  let lastMove='',lastHops=0,updateSpeed=0,slideCooling=false;
+  function motion(hero){
+    // Keep the hop count visible through the brief landing window.
+    const jumping=hero.air||hero.grace>0;
+    const dropping=hero.shaft&&hero.height<0&&hero.vy<0;
+    const move=hero.dash>0?'dash':hero.slide>0?'slide':dropping?'fall':hero.rebounding?'wall':
+      jumping?(hero.hops>1?'hop':'jump'):hero.speed>hero.run+.5?'coast':'';
+    $('jump').classList.toggle('wallReady',!!hero.wallTime);
+    $('touchJump').classList.toggle('wallReady',!!hero.wallTime);
+    const cooling=hero.slideCD>0&&!hero.slide;
+    if(slideCooling!==cooling){
+      slideCooling=cooling;
+      $('slide').classList.toggle('cool',cooling);
+      $('touchSlide').classList.toggle('cool',cooling);
+    }
+    if(move!==lastMove){
+      lastMove=move;
+      momentum.hidden=!move;
+      momentum.dataset.move=move;
+      $('jump').classList.toggle('active',move==='jump'||move==='hop'||move==='wall');
+      $('slide').classList.toggle('active',move==='slide');
+      if(move!=='hop')moveState.textContent=states[move]||'';
+      lastHops=updateSpeed=0;
+    }
+    if(!move)return;
+    if(move==='hop'&&lastHops!==hero.hops){
+      lastHops=hero.hops;
+      moveState.textContent='Hop ×'+lastHops;
+      if(!save.steady)moveState.animate([{scale:1.15},{scale:1}],{duration:160});
+    }
+    // Sample the number at a readable rate while move changes show immediately.
+    const now=performance.now();
+    if(now>=updateSpeed){
+      updateSpeed=now+65;
+      const n=hero.speed.toFixed(1);
+      if(speed.textContent!==n)speed.textContent=n;
+    }
+  }
+  function health(n,distance,close,hero){
     const h=$('health'),clue=$('clue');
-    h.hidden=!n;clue.hidden=!n?.kind;
+    const relic=n?.kind&&distance<=6.4;
+    h.hidden=!n;clue.hidden=!relic;
+    $('reticle').classList.toggle('ready',!!n&&close);
     if(!n)return;
-    let [x,y]=point;
-    x=clamp(x,6*unit,innerWidth-6*unit);
-    if(Math.abs(x-innerWidth*.5)<12*unit&&y<8.8*unit)y=8.8*unit;
-    position('health',x,clamp(y,2*unit,innerHeight-8*unit));
-    h.firstElementChild.textContent=n.color[3];
-    h.lastElementChild.firstElementChild.style.width=100*n.hp/n.max+'%';
-    if(n.kind){
+    const bar=h.children[1],note=h.lastElementChild;
+    const name=n.color[3];
+    if(h.firstElementChild.textContent!==name)h.firstElementChild.textContent=name;
+    h.classList.toggle('far',!close);
+    bar.hidden=!close;
+    bar.firstElementChild.style.width=100*n.hp/n.max+'%';
+    const msg=close?'':distance.toFixed(1)+' m  ·  Move closer';
+    if(note.textContent!==msg)note.textContent=msg;
+    if(relic){
       const q=n.puzzle;
-      clue.firstElementChild.textContent=q.hint;
+      let hint=q.hint;
+      if(hint.startsWith('Dash ')&&!touch())hint=label(save.bindings,'dash')+' · '+hint;
+      if(q.arc>0&&!q.ready){
+        // Positive rotation about a node is a strafe right while looking in.
+        const right=signed(q.angle-bearing(n,hero))>0;
+        hint=right?hint+'  → '+control('right',''):control('left','')+' ←  '+hint;
+      }
+      if(clue.firstElementChild.textContent!==hint)clue.firstElementChild.textContent=hint;
       clue.className=q.blocked>0?'blocked':q.ready||q.charged?'ok':'';
+      clue.classList.toggle('clam',n.kind==='clam');
       clue.lastElementChild.hidden=!q.timed;
       clue.lastElementChild.firstElementChild.style.width=100*q.charge+'%';
     }
   }
-  function track(text,angle,x,y,d){
+  function track(text,angle,d){
     const el=$('tracker');el.hidden=false;
-    el.firstElementChild.style.transform='rotate('+angle+'rad)';
-    el.lastElementChild.textContent=text;
-    const r=clamp(d*1.32,6.3,10)*unit;
-    position('tracker',clamp(x+Math.cos(angle)*r,5*unit,innerWidth-5*unit),clamp(y+Math.sin(angle)*r,9*unit,innerHeight-8*unit));
+    el.firstElementChild.style.transform='rotate('+(angle-Math.PI/2)+'rad)';
+    const label=text+(d?' · '+d.toFixed(1)+' m':'');
+    if(el.children[1].textContent!==label)el.children[1].textContent=label;
   }
   const button=(act,str,cls='gold',n=0,disabled=false)=>'<button data-act="'+act+'" data-n="'+n+'" class="action '+cls+'" '+(disabled?'disabled':'')+'>'+str+'</button>';
   const picture=c=>'<img class="relic" alt="'+c.label+'" src="'+portrait(renderer,c.kind)+'">';
@@ -112,7 +250,9 @@ export function hud(save,command,renderer,trial){
     const cash='<div class="balance">'+icon('coin')+number(save.coins)+'</div>';
     const stats='<div class="stats">'+[['Smashed',save.smashes],['Gems collected',save.gems],['Coins earned',save.earned]].map(([label,n])=>'<div><em>'+number(n)+'</em>'+label+'</div>').join('')+'</div>';
     if(page==='upgrades'){
-      title='Upgrades';body=cash+'<div class="loadout">';
+      clearTimeout(toastTimer);$('toast').hidden=true;
+      title='Upgrades';body=cash;
+      body+='<div class="loadout">';
       tools.forEach((item,i)=>{
         const level=save.levels[i],cost=item.cost[level];
         const info=k=>i===2?item.power[k]+'° / '+reach(k)+' m':number(item.power[k])+(item.unit||'');
@@ -121,7 +261,7 @@ export function hud(save,command,renderer,trial){
         body+='<article class="row gear">'+icon(item.icon)+'<div class="description"><div class="tier">Level '+(level+1)+' / '+item.power.length+'</div><h3>'+item.name+'</h3></div>'+
           buy+'<small>'+item.desc+' &nbsp;'+info(level)+next+'</small><div class="steps">'+item.power.map((_,k)=>'<i class="'+(k<=level?'lit':'')+'"></i>').join('')+'</div></article>';
       });
-      body+='</div><p class="tip">The vacuum gets wider and longer with every upgrade. Press E to sell.</p>';
+      body+='</div><p class="tip">Equipment upgrades are permanent.</p>';
     }else if(page==='caves'){
       title='Cave map';body=cash+'<div class="maplist">';
       caves.forEach((c,i)=>{
@@ -154,13 +294,31 @@ export function hud(save,command,renderer,trial){
         }
       }else{
         body+='<p class="explain">'+hint+'</p>';
-        body+=button('track','Track a target  ·  Q','blue wide');
+        body+=button('track','Track a target'+control('track','','  ·  '),'blue wide');
       }
+    }else if(page==='bindings'){
+      title='Key bindings';desc='Controls';body=editor.view();
     }else if(page==='pause'){
       title='Game paused';body=stats;
-      body+='<div class="guide">'+[['WASD','Move'],['Space','Dash'],['Left / F','Smash'],['Right / Shift','Vacuum'],['E','Return & sell'],['U','Upgrades'],['M','Cave map'],['B','Sound'],['J','Field guide'],['Q','Track target']].map(([key,label])=>'<div><b>'+key+'</b>'+label+'</div>').join('')+'</div>';
-      body+='<p class="explain">Click a target to approach and mine it. Hold right mouse and aim to collect gems. With Shift held, use the arrow keys to aim. Scroll the wheel to zoom.</p><p class="explain"><b>Prism Surge</b> breaks a bonus crystal every five smashes and expands your cone for six seconds.</p>';
-      body+=button('steady','Camera motion &nbsp;·&nbsp; '+(save.steady?'Steady':'Dynamic'),'subtle wide')+button('close','Resume','blue wide')+'<button class="plain" data-act="confirm">Reset progress</button>';
+      const slider=(id,label,min,max,unit)=>'<label>'+label+'<input aria-label="'+label+'" type="range" min="'+min+'" max="'+max+'" value="'+save[id]+'" data-setting="'+id+'" data-unit="'+unit+'"><output>'+save[id]+unit+'</output></label>';
+      body+=button('bindings','Key bindings','gold wide');
+      if(touch()){
+        body+='<p>Drag the stick to walk and swipe the cave to look around. Hold the vacuum and aim down to pull gems all the way in. Release to switch back to your pick. Tap Shop for a route.</p>'+
+          '<div class="moves">'+icon('slide')+'Slide'+icon('jump')+'Jump'+icon('dash')+'Dash</div>'+
+          '<p>Tap slide as you move, then hold jump to bunnyhop. Drag the jump button to steer. Tap jump again near a wall to kick off it.</p>'+
+          '<p>Tap the target to face a goal, or hold it while moving sideways to circle a relic. Tap the gold tracker to hide it.</p>';
+      }else{
+        const b=id=>both(save.bindings,id);
+        const pairs=[[moveKeys(),'Move'],['Mouse','Look'],[b('mine'),'Mine'],[b('vacuum'),'Vacuum'],
+          [b('jump'),'Jump'],[b('slide'),'Slide'],[b('dash'),'Dash'],[b('sell'),'Trade'],[b('caves'),'Cave map'],
+          [b('journal'),'Journal'],[b('audio'),'Sound'],[b('track'),'Track goal'],[b('focus'),'Face goal'],
+          [b('shopRoute'),'Shop trail'],[b('fullscreen'),'Fullscreen'],[control('pause','Esc')+(primary(save.bindings,'pause')?' / Esc':''),'Pause']];
+        body+='<div class="guide">'+pairs.map(([key,name])=>'<div><b>'+key+'</b>'+name+'</div>').join('')+'</div>';
+        body+='<p class="explain">Hold jump to bunnyhop. Tap jump again near a wall to kick off it. You can escape a shaft before you fall five meters. Aim at the shopkeeper to upgrade.</p>';
+      }
+      body+='<div class="settings">'+slider('sensitivity','Sensitivity',25,250,'%')+slider('fov','Field of view',52,90,'°')+
+        '<div>'+button('steady',save.steady?'Steady view':'Head bob','subtle')+button('inverted',save.inverted?'Inverted Y':'Normal Y','subtle')+button('radar','Map '+(save.radar?'on':'off'),'subtle')+'</div></div>';
+      body+=button('close','Resume','blue wide')+'<button class="plain" data-act="confirm">Reset progress</button>';
     }else if(page==='confirm'){
       title='Start over?';body='<p>This erases all coins, gems, upgrades, seals and cave unlocks in this save.</p>'+button('pause','Keep playing','blue wide')+'<button class="plain" data-act="reset">Erase save and restart</button>';
     }else if(page==='result'){
@@ -169,11 +327,11 @@ export function hud(save,command,renderer,trial){
         '<p>Gold medals &nbsp; <b>'+save.bests.filter((ms,i)=>medal(i,ms)==='Gold').length+' / '+caves.length+'</b></p>'+button('close','Keep mining','blue wide');
     }else if(page==='win'){
       desc='Heart of Night';title='Master miner!';
-      body='<p>You broke the last chains and earned all ten cave seals.</p>'+stats+'<p>Every cavern is open. Press J in any cave to race for a gold medal.</p>'+button('close','Keep mining','gold wide');
+      body='<p>You broke the last chains and earned all ten cave seals.</p>'+stats+'<p>Every cavern is open. Open the journal in any cave to race for a gold medal.</p>'+button('close','Keep mining','gold wide');
     }
     modal.innerHTML='<button class="exit square" data-act="close" aria-label="Close">'+icon('close')+'</button><div class="eyebrow">'+(desc||'Crystal Cavern')+'</div><h1 id="headline">'+title+'</h1>'+body;
     modal.tabIndex=-1;modal.focus({preventScroll:true});modal.scrollTop=previous;
   }
-  refresh();
-  return {show,refresh,count,toast,position,float,health,track,timer};
+  refresh();relabel();
+  return {show,control,receipt,relabel,bindInput:editor.input,refresh,count,toast,impact,float,health,track,timer,motion,shop,questSelection};
 }
