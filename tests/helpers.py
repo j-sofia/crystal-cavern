@@ -112,15 +112,29 @@ def vacuum(page):
         page.mouse.up(button='right')
 
 
-# Drive the same relative mouse input as the player, guided by visible HUD
-# arrows. The shop compass points up and the quest arrow points right at 0.
-LOOK = """(selector, pitch) => {
+# Deliver a swipe in ordinary mouse reports. Wait for a frame between aiming
+# at the floor and looking up, since opposite motion in one frame cancels.
+SWIPE = """(x,y) => {
+    const steps=Math.ceil(Math.max(Math.abs(x),Math.abs(y))/48);
+    for(let i=1;i<=steps;i++){
+        const step=v=>Math.round(v*i/steps)-Math.round(v*(i-1)/steps);
+        document.dispatchEvent(new PointerEvent('pointermove',{
+            pointerType:'mouse',movementX:step(x),movementY:step(y)
+        }));
+    }
+}"""
+
+# The shop compass points up and the quest arrow points right at 0.
+LOOK = """async (selector, pitch) => {
     const arrow = document.querySelector(selector);
     const angle = parseFloat(arrow.style.transform.slice(7)) + (selector === '#bearing' ? 0 : Math.PI/2);
-    const move = (x,y) => document.dispatchEvent(new MouseEvent('mousemove',
-        {movementX:Math.round(x), movementY:Math.round(y)}));
+    const move = """ + SWIPE + """;
     move(angle/.0025, pitch == null ? 0 : 1500);
-    if(pitch != null) move(0, -(1.47+pitch)/.0025);
+    if(pitch != null) {
+        await new Promise(requestAnimationFrame);
+        move(0, -(1.47+pitch)/.0025);
+        await new Promise(requestAnimationFrame);
+    }
 }"""
 
 

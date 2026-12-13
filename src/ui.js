@@ -1,3 +1,4 @@
+import {statsView} from './stats.js';
 import {volumeLabels} from './sound.js';
 import {keyEditor} from './keyeditor.js';
 import {icon} from './icons.js';
@@ -8,7 +9,7 @@ import {signed,bearing,pickReach} from './motion.js';
 import {portrait} from './portrait.js';
 export const $=id=>document.getElementById(id);
 
-export function hud(save,command,renderer,trial){
+export function hud(save,command,renderer,trial,allTime){
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
   for(const id of ['audio','caves','pause'])$(id).onclick=()=>command(id);
   const touch=()=>document.body.classList.contains('touch');
@@ -318,6 +319,9 @@ export function hud(save,command,renderer,trial){
         body+='<p class="explain">'+hint+'</p>';
         body+=button('track','Track a target'+control('track','','  ·  '),'blue wide');
       }
+    }else if(page==='stats'){
+      title='All-Time Stats';desc='All save slots';
+      body=statsView(allTime())+button('close','Back','blue wide');
     }else if(page==='volume'){
       title='Volume';desc='Sound settings';
       body='<div class="settings mixer">'+Object.entries(volumeLabels).map(([id,name])=>
@@ -332,7 +336,8 @@ export function hud(save,command,renderer,trial){
       title=paused?'Game paused':'Settings';
       if(paused)body=stats+'<div class="pauseActions">'+button('close','Resume','blue')+button('home','Main menu','subtle')+'</div>'+
         '<p class="tip">'+(trial.active?'Returning to the menu ends this trial. ':'')+'Your progress and packed gems save automatically. Loose gems stay behind.</p>';
-      body+='<div class="pauseActions">'+button('bindings','Key bindings','gold')+button('volume','Volume','blue')+'</div>';
+      body+='<div class="pauseActions">'+button('bindings','Key bindings','gold')+button('volume','Volume','blue')+
+        (paused?button('stats',icon('trophy')+'All-Time Stats','subtle'):'')+'</div>';
       if(touch()){
         body+='<p>Drag the stick to walk and swipe the cave to look around. Hold the vacuum and aim down to pull gems all the way in. Release to switch back to your pick. Tap Shop for a route.</p>'+
           '<div class="moves">'+icon('slide')+'Slide'+icon('jump')+'Jump'+icon('dash')+'Dash</div>'+
@@ -351,7 +356,7 @@ export function hud(save,command,renderer,trial){
         '<div>'+button('steady',save.steady?'Steady view':'Head bob','subtle')+button('inverted',save.inverted?'Inverted Y':'Normal Y','subtle')+button('radar','Map '+(save.radar?'on':'off'),'subtle')+'</div></div>';
       body+=paused?'<button class="plain" data-act="confirm">Reset this slot</button>':button('close','Done','blue wide');
     }else if(page==='confirm'){
-      title='Restart slot '+(slot+1)+'?';body='<p>This erases all coins, gems, upgrades, seals and cave unlocks in this slot. Your other saves stay intact.</p>'+button('pause','Keep playing','blue wide')+'<button class="plain" data-act="reset">Erase save and restart</button>';
+      title='Restart slot '+(slot+1)+'?';body='<p>This erases all coins, gems, upgrades, seals and cave unlocks in this slot. Your other saves and all-time stats stay intact.</p>'+button('pause','Keep playing','blue wide')+'<button class="plain" data-act="reset">Erase save and restart</button>';
     }else if(page==='result'){
       desc=c.name;title=medal(save.cave,trial.ms)+' medal!';
       body='<div class="lesson">'+picture(c)+'<div><h3>'+clockText(trial.ms)+'</h3><p>'+(trial.record?'New personal best!':'Personal best · '+clockText(save.bests[save.cave]))+'</p></div></div>'+

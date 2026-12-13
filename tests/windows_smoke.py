@@ -65,6 +65,40 @@ source=source.replace('page.Navigate(GameUrl);','''
                     await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", @"{""type"":""mouseReleased"",""x"":400,""y"":250,""button"":""right"",""buttons"":0,""clickCount"":1}");
                     await waitFor("released()");
                     await page.ExecuteScriptAsync("window.releasedVacuum=released()");
+                    // While standing still the shop arrow tracks horizontal look.
+                    // Re-lock with the cursor off-center, simulate a recenter packet
+                    // and then move six pixels each way, entirely inside WebView2.
+                    await page.ExecuteScriptAsync(@"
+                        window.bearingAngle=()=>parseFloat(document.querySelector('#bearing').style.transform.slice(7));
+                        window.aimCheck={start:bearingAngle(),deltas:[]};
+                        addEventListener('mousemove',e=>{
+                            if(e.isTrusted && document.pointerLockElement && e.movementX) aimCheck.deltas.push(e.movementX);
+                        },true);");
+                    Func<System.Threading.Tasks.Task> journal = async () => {
+                        foreach(string edge in new [] {"keyDown","keyUp"})
+                            await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                                @"{""type"":""" + edge + @""",""code"":""KeyJ"",""key"":""j""}");
+                    };
+                    int centerX = int.Parse(await page.ExecuteScriptAsync("Math.floor(innerWidth/2)"));
+                    int centerY = int.Parse(await page.ExecuteScriptAsync("Math.floor(innerHeight/2)"));
+                    Func<int,int,System.Threading.Tasks.Task> moveMouse = async (x,y) => {
+                        await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                            @"{""type"":""mouseMoved"",""x"":" + x + @",""y"":" + y + "}");
+                        // Wait for the game to apply the movement and draw the HUD.
+                        await page.ExecuteScriptAsync("window.drawn=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.drawn=true))");
+                        await waitFor("drawn");
+                    };
+                    await journal();
+                    await waitFor("!document.pointerLockElement && document.querySelector('#modal').dataset.view==='journal'");
+                    await moveMouse(64,70);
+                    await journal();
+                    await waitFor("!!document.pointerLockElement");
+                    await moveMouse(centerX,centerY);
+                    await page.ExecuteScriptAsync("aimCheck.recenter=bearingAngle()");
+                    await moveMouse(centerX+6,centerY);
+                    await page.ExecuteScriptAsync("aimCheck.turn=bearingAngle()");
+                    await moveMouse(centerX,centerY);
+                    await page.ExecuteScriptAsync("aimCheck.restored=bearingAngle()");
                     // Walk into the first shaft with real keys. Measure the displayed
                     // countdown using WebView's clock, independent of the frame rate.
                     await page.ExecuteScriptAsync(@"window.fallTimes = [];
@@ -128,7 +162,7 @@ source=source.replace('page.Navigate(GameUrl);','''
                     File.WriteAllText(MOVES,await page.ExecuteScriptAsync(@"({
                         buttons: buttonsSeen, moves: Array.from(moves), heldLanded,
                         vacuum: heldVacuum, released: releasedVacuum,
-                        shiftVacuum: !released(), haslock: !!document.pointerLockElement
+                        shiftVacuum: !released(), haslock: !!document.pointerLockElement, aimCheck
                     })"));
                     await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", @"{""type"":""keyUp"",""code"":""ShiftLeft"",""key"":""Shift"",""windowsVirtualKeyCode"":16}");
                     BeginInvoke(new MethodInvoker(Close));
@@ -147,10 +181,16 @@ assert info['webgl'] and info['loaded'] and info['fonts'] and info['cave']=='Gli
 assert info['target']=='Aquamarine' and info['reticle']=='ready'
 assert 0 < float(info['health'].rstrip('%')) < 100
 assert info['haslock'], 'WebView2 did not grant mouse capture'
+controls=loads((work/'moves.json').read_text())
+aim=controls['aimCheck']
+print('WebView2 mouse look',aim)
+assert len(aim['deltas'])>=3 and aim['deltas'][0]>100 and aim['deltas'][-2:]==[6,-6], 'Missing trusted recenter and aim packets'
+assert abs(aim['recenter']-aim['start'])<.0001, 'Camera jumped when WebView2 recentered on relock'
+assert abs(aim['turn']-aim['start']+6*.0025)<.0001, 'Small mouse movement lost or applied twice after relock'
+assert abs(aim['restored']-aim['start'])<.0001, 'Opposite mouse moves caused aim drift'
 fall=loads((work/'fall.json').read_text())
 print('WebView2 respawn',fall)
 assert fall['recovered'] and fall['haslock'] and abs(fall['elapsed']-3000)<200
-controls=loads((work/'moves.json').read_text())
 print('WebView2 controls',controls)
 assert controls['haslock'], 'Lost mouse capture during input checks'
 assert 2 in controls['buttons'] and controls['vacuum'] and controls['released'], 'Right mouse vacuum hold or release failed'

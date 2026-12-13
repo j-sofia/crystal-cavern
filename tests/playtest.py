@@ -1,7 +1,7 @@
 """Exercise first-person controls, progression and saves in the packaged game."""
 from playwright.sync_api import expect
 
-from helpers import game, ready, seed, state, snapshot, mine, collected, open_cache, capture, vacuum, KEY, aim_arrow
+from helpers import game, ready, seed, state, snapshot, mine, collected, open_cache, capture, vacuum, KEY, aim_arrow, SWIPE
 
 
 with game() as page:
@@ -20,14 +20,16 @@ with game() as page:
         expect(page.locator('#reticle.ready')).to_be_visible()
 
     def face_shopkeeper():
-        page.evaluate("""() => {
-            const move=(x,y)=>document.dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y}));
+        page.evaluate("""async () => {
+            const move="""+SWIPE+""";
             move(-300,1500);
+            await new Promise(requestAnimationFrame);
             move(0,-600);
+            await new Promise(requestAnimationFrame);
         }""")
         page.wait_for_function("""() => {
             if(document.querySelector('#trader.aimed'))return true;
-            document.dispatchEvent(new MouseEvent('mousemove',{movementX:35}));
+            (""" + SWIPE + """)(35,0);
         }""")
         expect(page.locator('#trader.aimed')).to_be_visible()
         expect(page.locator('#shopLabel')).to_have_text('Upgrades')

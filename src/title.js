@@ -95,7 +95,7 @@ export function titleScreen(root,library,save,command){
       const target=library.slots[erase];
       html=`<section class="savePanel erasePanel"><h1>Delete slot ${erase+1}?</h1>
         <p>${target.save?caves[target.save.cave].name+' · '+number(target.save.smashes)+' smashed<br>':''}
-          All progress in this slot will be permanently erased.</p>
+          This permanently deletes the slot. All-time stats stay on this device.</p>
         <button class="action blue" data-menu="close">Cancel</button>
         <button class="eraseConfirm" data-menu="erase">Delete save</button></section>`;
     }else{
@@ -107,6 +107,7 @@ export function titleScreen(root,library,save,command){
           </button>
           <button class="titleOption" data-menu="slots">${icon('book')}Save slots</button>
           <button class="titleOption" data-menu="settings">${svg('settings')}Settings</button>
+          <button class="titleOption" data-menu="stats">${icon('trophy')}All-Time Stats</button>
         </nav></div>
         <div class="titleTools"><button class="square" data-menu="audio"></button>
         ${desktop?'<button class="square" data-menu="exit" aria-label="Quit game" title="Quit game">'+svg('exit')+'</button>':''}</div>`;

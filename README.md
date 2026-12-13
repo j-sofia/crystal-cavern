@@ -53,6 +53,8 @@ The door to Ember Depths needs **Glimmer Grotto’s seal and 2,400 coins**. The 
 | Pause or close the current window | **Esc** or **P** |
 | Mute or toggle fullscreen | **B** to mute, **F11** for fullscreen |
 
+Mouse look uses raw movement when available. If turning feels faster or slower than you're used to, adjust **Sensitivity** in Settings or the pause menu.
+
 Choose **Key bindings** in Settings or the pause menu to set two inputs per action. **Backspace** clears a binding and **Esc** cancels an edit. [See the controls screen](docs/controls.png).
 
 <details>
@@ -125,6 +127,10 @@ Each cave contains 20 mineral deposits, including five rare veins, plus four rel
 
 **Continue** opens your most recent expedition. **Save slots** lets you switch between three independent games. Each saves your coins, packed gems, upgrades, cave progress, settings, and best times automatically.
 
+Open **All-Time Stats** from the main menu or pause menu to see [your lifetime totals and cave records](docs/stats.png). It combines all three slots in the current browser or Windows profile. Each seal counts once, and each cave shows your fastest trial and its medal. Resetting or deleting a slot keeps its contribution to these records.
+
+Existing saves contribute their recorded progress. Play time and best sale start with the stats update. Menus and hidden tabs pause the play clock.
+
 - Traveling or leaving for the main menu resets loose gems, damaged deposits, and unfinished trials. You return at the cave entrance.
 - Windows stores saves under `%LOCALAPPDATA%\Crystal Cavern\UserData`. Browser saves belong to the current browser profile and site or file location.
 - Older single saves appear in Slot 1. If an old backpack holds more than its current limit, sell the full haul to make room.
@@ -155,6 +161,8 @@ Install Google Chrome and use the following commands after building. The browser
 ```powershell
 python -m pip install playwright
 python tests/mechanics.py
+python tests/mouse.py
+python tests/stats.py
 python tests/playtest.py
 python tests/windows_smoke.py
 ```

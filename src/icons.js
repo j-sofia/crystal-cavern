@@ -1,4 +1,17 @@
 const paths = {
+  trophy:`<g stroke-linejoin="round" stroke="#351b36" stroke-width="3">
+    <path fill="#ffb831" fill-rule="evenodd" d="M4 11h56q1 26-28 26T4 11Zm6 6q2 14 22 14t22-14Z"/>
+    <path fill="#dc721e" d="M28 34h8v10l8 6H20l8-6Z"/>
+    <path fill="#ffc633" d="M15 7h34c0 23-6 34-17 34S15 30 15 7Z"/>
+    <path fill="#fff09a" stroke="none" d="M18 9h8l1 25q-8-7-9-25Z"/>
+    <path fill="#ff9724" stroke="none" d="M41 9h6q0 25-14 29 9-8 8-29Z"/>
+    <rect x="12" y="4" width="40" height="8" rx="3" fill="#ffdf58"/>
+    <path fill="#63f7ff" stroke-width="2" d="m32 15 8 10-8 10-8-10Z"/>
+    <path fill="#008ae0" stroke="none" d="m32 17 6 8-6 8Z"/>
+    <path fill="white" stroke="none" d="m32 17-6 8h6Z"/>
+    <path fill="#ffc537" d="M18 49h28l3 10H15Z"/>
+    <path stroke="#fff6a6" d="M21 52h22"/>
+  </g>`,
   shop:`<g stroke="#331a35" stroke-width="4" stroke-linejoin="round"><path d="M10 24h44v33H10Z" fill="#ffd77a"/><path d="M24 38h16v19H24Z" fill="#894634"/><path d="M4 24 14 7h36l10 17v4q-6 10-14 1-7 10-14 0-7 10-14 0-7 10-14-1Z" fill="#ff6050"/><path d="M18 24 23 8h8v16q-5 8-13 0M46 24 41 8h-8v16q6 8 13 0" stroke="none" fill="#fff9c5"/></g>`,
   coin:`<g transform="rotate(23 32 32)">
     <circle cx="32" cy="34" r="27.6" fill="#b4510e" stroke="#55291e" stroke-width="3"/>

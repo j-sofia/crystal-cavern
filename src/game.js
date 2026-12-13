@@ -37,7 +37,7 @@ function start(){
   camp.root.position.set(campX,0,campZ);camp.root.rotation.y=.135;
   scene.add(camp.root);
   const trial={active:false,values:[0,0,0],ms:0,record:false};
-  const ui=hud(save,command,renderer,trial);
+  const ui=hud(save,command,renderer,trial,library.allTime);
   const title=titleScreen($('titleScreen'),library,save,command);
   const stat=i=>power(save,i);
   let world,nodes,time=0,shake=0,mode='',moving=false,dirty=false,lost=false,done=false;
@@ -56,13 +56,14 @@ function start(){
   const distance=n=>Math.hypot(n.x-hero.x,n.z-hero.z);
   const cooldown=()=>1.32/(1+stat(3)/100);
   const clearInput=()=>input.reset();
-  function persist(){
+  let unsavedTime=0;
+  function persist(restart=false){
     // Adjusting settings before the first game must not fill an empty slot.
     if(atTitle&&!library.slots[slot]?.save)return;
-    if(!library.store(slot,save)&&!lost){
+    if(!library.store(slot,save,restart)&&!lost){
       lost=true;ui.toast('Local saving unavailable in this window',4);
     }
-    dirty=false;
+    dirty=false;unsavedTime=0;
   }
   function loadCave(index=save.cave){
     clearInput();hideCountdown();
@@ -101,6 +102,7 @@ function start(){
     entry={x:hero.x,z:hero.z,yaw:hero.yaw,pitch:hero.pitch,floor:hero.floor};
     ui.refresh();
   }
+  const menuMutes=()=>['pause','confirm','bindings'].includes(mode)||mode==='stats'&&!atTitle;
   function open(page){
     if(page&&!mode)resumeLock=input.captured();
     clearInput();mode=page;ui.show(page,slot);
@@ -111,8 +113,8 @@ function start(){
       if(resumeLock)input.capture();
       resumeLock=false;
     }
-    audio.setPaused(['pause','confirm','bindings'].includes(mode)||document.hidden);
-    if(dirty)persist();
+    audio.setPaused(menuMutes()||document.hidden);
+    if(dirty||unsavedTime)persist();
   }
   function showTitle(page='title'){
     mode=page;resumeLock=false;
@@ -151,7 +153,7 @@ function start(){
     if(id==='close'){
       if(mode==='bindings')open('settings');
       else if(mode!=='title')showTitle(mode==='askErase'?'slots':'title');
-    }else if(id==='settings'||id==='bindings')open(id);
+    }else if(id==='settings'||id==='bindings'||id==='stats')open(id);
     else if(id==='slots')showTitle(id);
     else if(id==='askErase'&&library.slots[n]){
       eraseSlot=n;showTitle(id);
@@ -182,6 +184,7 @@ function start(){
   }
   function sellPack(){
     const cash=saleValue(save);
+    save.bestSale=Math.max(save.bestSale,cash);
     save.coins+=cash;save.earned+=cash;save.count=save.value=0;
     gain=gainAge=0;$('gain').textContent='';ui.refresh();persist();
     ui.toast('Sold for '+number(cash)+' coins!',1.9);audio.play('sell');
@@ -211,13 +214,13 @@ function start(){
     }
     if(atTitle&&!['steady','inverted','radar','sensitivity','fov','audio'].includes(id))return menuCommand(id,n);
     if(id==='home'&&mode==='pause'){goHome();return;}
-    if(id==='close'&&mode==='bindings'){open('pause');audio.play('click');return;}
+    if(id==='close'&&(mode==='bindings'||mode==='stats')){open('pause');audio.play('click');return;}
     if(id==='close'||id===mode){open('');audio.play('click');return;}
     if(id==='audio'){
       save.muted=!save.muted;audio.setMuted(save.muted);persist();ui.refresh();audio.play('click');
       if(atTitle)title.audioButton();
       if(mode==='volume')ui.show(mode,slot);
-    }else if(['pause','caves','confirm','journal','bindings'].includes(id)){
+    }else if(['pause','caves','confirm','journal','bindings','stats'].includes(id)){
       audio.play('click');open(id);
       if(id==='pause'&&n===true)resumeLock=true;
     }else if(id==='trial'&&mode==='journal'&&cleared(save)){
@@ -264,23 +267,23 @@ function start(){
       audio.play(locked?'unlock':'travel');
       transfer(()=>{loadCave();ui.toast(locked?caves[n].name+' unlocked!':caves[n].name);});
     }else if(id==='reset'&&mode==='confirm'){
-      trial.active=false;Object.assign(save,defaults(),{bindings:save.bindings,volumes:save.volumes,muted:save.muted});winTimer=0;persist();open('');
+      trial.active=false;Object.assign(save,defaults(),{bindings:save.bindings,volumes:save.volumes,muted:save.muted});winTimer=0;persist(true);open('');
       transfer(loadCave);
     }
   }
 
   function suspend(){
     clearInput();
-    if(dirty)persist();
+    if(dirty||unsavedTime)persist();
     if(!mode&&!moving)open('pause');
     audio.setPaused(true);
   }
   addEventListener('blur',suspend);
-  addEventListener('focus',()=>audio.setPaused(['pause','confirm','bindings'].includes(mode)));
-  addEventListener('pagehide',()=>{if(dirty)persist();});
+  addEventListener('focus',()=>audio.setPaused(menuMutes()));
+  addEventListener('pagehide',()=>{if(dirty||unsavedTime)persist();});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)suspend();
-    else audio.setPaused(['pause','confirm','bindings'].includes(mode));
+    else audio.setPaused(menuMutes());
     last=performance.now();
   });
 
@@ -529,7 +532,7 @@ function start(){
   }
   function startFall(){
     clearInput();
-    if(dirty)persist();
+    if(dirty||unsavedTime)persist();
     shopping=false;spots.reset();marker.hide();lines.mesh.visible=false;
     falling=3;
     document.body.classList.add('falling');
@@ -598,8 +601,16 @@ function start(){
   }
   function tick(now){
     if(now<=last){requestAnimationFrame(tick);return;}
-    const elapsed=now-last,dt=clamp(elapsed*.001,.0001,.058);last=now;
-    if(trial.active&&!moving&&!mode&&!document.hidden)trial.ms+=elapsed;
+    const elapsed=now-last,dt=clamp(elapsed*.001,.0001,.058);
+    // Use wall time, independent of frame rate. Menus, hidden tabs and
+    // cave transitions do not count. Checkpoint between ordinary saves.
+    if(!moving&&!mode&&!document.hidden){
+      if(trial.active)trial.ms+=elapsed;
+      const ms=Math.floor(now)-Math.floor(last);
+      save.playMs+=ms;unsavedTime+=ms;
+      if(unsavedTime>=15000)persist();
+    }
+    last=now;
     if(mode==='title'&&!document.hidden&&now-lastPreview>=1000/30){
       preview(Math.min(.1,(now-lastPreview)/1000));lastPreview=now;
     }else if(!moving&&!mode&&!document.hidden){

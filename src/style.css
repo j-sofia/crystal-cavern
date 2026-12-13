@@ -569,3 +569,71 @@ body.falling #hud,body.falling #shade{visibility:hidden}
   .slotPick>.symbol{display:none}
   .savePanel{padding:1.12rem}
 }
+
+/* The same record book opens from the title screen and a paused expedition. */
+.titleOption[data-menu=stats]{grid-column:1/-1;color:#ffe496}
+.titleOption[data-menu=stats] .trophy{transform:none}
+#modal .pauseActions [data-act=bindings]{margin:0;height:2.9rem}
+#modal .pauseActions [data-act=stats]{color:#ffe39a;white-space:nowrap;gap:.25rem}
+#modal[data-view=stats]{width:min(47rem,95vw);padding:1.2rem 1.5rem}
+.lifetime{font-variant-numeric:tabular-nums}
+.haul,.milestones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+.haul>div{display:grid;grid-template-columns:auto 1fr;align-items:center;text-align:left;column-gap:.63rem;
+  border:1px solid #46618d;border-radius:.85rem;padding:.94rem .77rem;background:linear-gradient(125deg,#263e68,#0e1937 80%)}
+.haul .icon{grid-row:1/3;height:2.6rem;width:2.6rem;filter:drop-shadow(0 .17rem .15rem #040e2b)}
+.haul .crystal{color:#59eeff}
+.haul strong{font:1.64rem/1.1 var(--title);text-shadow:0 .13rem #0a1029;overflow-wrap:anywhere}
+.haul [data-stat=gems]{color:var(--aqua)}
+.haul [data-stat=earned]{color:var(--gold)}
+.haul span,.milestones dt{color:#c5d5f2;font-size:.84rem}
+.milestones{margin:.85rem 0}
+.milestones>div+div{border-left:1px solid #3d5079}
+.milestones dd{margin:.08rem 0 0;font:1.2rem var(--title);display:flex;gap:.3rem;align-items:center;justify-content:center;overflow-wrap:anywhere}
+.milestones strong,.sealLine strong{font-weight:400}
+.milestones .coin{width:1.12rem;height:1.12rem}
+.sealLine{display:flex;gap:.63rem;align-items:center;padding:.54rem .9rem .54rem .72rem;
+  background:linear-gradient(100deg,#3c3352,#1a2245 54%,#3c3352);border:1px solid #695477;border-radius:.72rem;
+  font:1.08rem var(--title);color:#ffdf88}
+.sealLine .trophy{width:2rem;height:2rem}
+.sealGems{display:flex;gap:.6rem;justify-content:center;flex:1}
+.sealGems i{height:.74rem;width:.74rem;transform:rotate(45deg);background:#0b1331;border:1px solid #57658c;border-radius:.11rem}
+.sealGems .lit{background:linear-gradient(135deg,#fff,var(--hue) 40%,var(--hue) 65%,#212853);border-color:var(--hue);box-shadow:0 0 .5rem var(--hue)}
+.caveRecords{width:100%;border-collapse:collapse;margin-top:.72rem;text-align:right;font-size:.87rem}
+.caveRecords :is(th,td){padding:.32rem .7rem;line-height:1.3}
+.caveRecords th{text-align:left;color:#f1f5ff}
+.caveRecords thead th{font-size:.72rem;letter-spacing:.07em;text-transform:uppercase;font-weight:1000;color:#adc3e9}
+.caveRecords thead th:not(:first-child){text-align:right}
+.caveRecords tbody th span{color:var(--hue);font-weight:1000;margin-right:.62rem}
+.caveRecords tbody tr:nth-child(odd){background:#0b133083}
+.caveRecords td{color:#d5e2ff}
+.caveRecords .grade{width:15%;color:#728ab1}
+.caveRecords .Gold{color:#ffda66}
+.caveRecords .Silver{color:#cdedff}
+.caveRecords .Bronze{color:#ffb084}
+#modal[data-view=stats] .tip{font-size:.78rem;margin-top:.68rem}
+#modal[data-view=stats] .wide{margin-top:.72rem;height:2.6rem}
+@media(max-width:650px){
+  #modal[data-view=stats]{padding:1.2rem .86rem}
+  .haul,.milestones{gap:.35rem}
+  .haul>div{display:flex;flex-direction:column;gap:.18rem;text-align:center;padding:.66rem .22rem}
+  .haul .icon{width:2rem;height:2rem}
+  .haul strong{font-size:1.29rem}
+  .haul span,.milestones dt{font-size:.78rem}
+  .sealLine{display:grid;grid-template-columns:auto 1fr auto;gap:.2rem .53rem;font-size:1rem;text-align:left}
+  .sealGems{grid-row:2;grid-column:1/-1;padding:.26rem;gap:1.06rem}
+  .caveRecords :is(th,td){padding:.43rem .28rem}
+}
+@media(max-width:480px){
+  #modal .pauseActions [data-act=stats] .icon{display:none}
+  #modal .pauseActions:has([data-act=stats]) .action{font-size:1rem;min-width:0;padding:0 .16rem}
+  .caveRecords,.caveRecords tbody{display:block}
+  .caveRecords thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+  .caveRecords tbody tr{display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;gap:.25rem .67rem;padding:.55rem .5rem}
+  .caveRecords :is(th,td){padding:0}
+  .caveRecords tbody th{grid-column:1/4;font-size:.97rem}
+  .caveRecords tbody td:nth-child(-n+4){grid-row:2;text-align:left;font-size:.78rem;color:#b3c8e8}
+  .caveRecords tbody td:nth-child(2):after{content:' relics'}
+  .caveRecords tbody td:nth-child(3):after{content:' rare'}
+  .caveRecords tbody td:nth-child(4):after{content:' gems'}
+  .caveRecords .grade{width:auto;min-width:3.4rem}
+}

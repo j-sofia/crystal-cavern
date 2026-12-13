@@ -1,7 +1,7 @@
 import {volumes} from './sound.js';
 import {loadBindings} from './bindings.js';
 import {pickDamage} from './balance.js';
-import {caves} from './expedition.js';
+import {caves,cleared} from './expedition.js';
 export const storeKey='crystalCavern.save.v1';
 export const tools=[
   {name:'Pickaxe',icon:'pick',desc:'Damage / reach',cost:[350,1250,3900,11200,30000,80000,185000,425000,980000,2200000,4700000,9600000,18800000],power:pickDamage},
@@ -11,7 +11,7 @@ export const tools=[
   {name:'Grip gloves',icon:'glove',desc:'Swing speed',unit:'%',cost:[850,3400,14000,47000,150000,515000,1800000,6800000],power:[0,8,16,24,32,40,48,56,64]},
   {name:'Jeweler’s lens',icon:'lens',desc:'Sale bonus',unit:'%',cost:[1200,5500,18500,62500,205000,750000,2400000,7900000,14900000],power:[0,5,10,15,20,25,30,35,40,50]}
 ];
-export const defaults=()=>({version:2,bindings:loadBindings(),coins:0,count:0,value:0,levels:tools.map(()=>0),cave:0,unlocked:0,smashes:0,gems:0,earned:0,muted:false,volumes:volumes(),steady:false,sensitivity:100,fov:68,inverted:false,radar:true,won:false,bests:caves.map(()=>0),records:caves.map(()=>[0,0,0])});
+export const defaults=()=>({version:2,bindings:loadBindings(),coins:0,count:0,value:0,levels:tools.map(()=>0),cave:0,unlocked:0,smashes:0,gems:0,earned:0,playMs:0,bestSale:0,muted:false,volumes:volumes(),steady:false,sensitivity:100,fov:68,inverted:false,radar:true,won:false,bests:caves.map(()=>0),records:caves.map(()=>[0,0,0])});
 export const number=x=>x.toLocaleString('en-US');
 export const power=(save,i)=>tools[i].power[save.levels[i]];
 export const saleValue=save=>Math.round(save.value*(100+power(save,5))/100);
@@ -68,12 +68,48 @@ export function write(save,slot=0,date=Date.now()){
   }catch{return false;}
 }
 
+// Only retired expeditions enter the archive. Read active slots directly so
+// old saves count immediately and autosaves never add the same haul twice.
+const archiveKey='crystalCavern.stats.v1';
+function totals(archive,slots){
+  const count=n=>nonnegative(n)?n:0;
+  const result={
+    smashes:0,gems:0,earned:0,playMs:0,bestSale:0,upgrades:0,
+    seals:caves.map(()=>false),bests:caves.map(()=>0),records:caves.map(()=>[0,0,0])
+  };
+  function add(source,active){
+    if(!source)return;
+    for(const key of ['smashes','gems','earned','playMs'])result[key]+=count(source[key]);
+    result.bestSale=Math.max(result.bestSale,count(source.bestSale));
+    result.upgrades+=active?source.levels.reduce((a,b)=>a+b,0):count(source.upgrades);
+    caves.forEach((_,i)=>{
+      const row=source.records?.[i],best=count(source.bests?.[i]);
+      if(best&&(!result.bests[i]||best<result.bests[i]))result.bests[i]=best;
+      // Two partially completed expeditions cannot earn a seal together.
+      if(active?cleared(source,i):source.seals?.[i]===true)result.seals[i]=true;
+      for(let j=0;j<3;j++)result.records[i][j]+=count(row?.[j]);
+    });
+  }
+  add(archive,false);
+  for(const entry of slots)add(entry?.save,true);
+  return result;
+}
+
 export function saveLibrary(){
   // Retain a session copy even in a browser that denies access to storage.
   let available=true;
   const slots=slotKeys.map(key=>{
     try{return readSlot(key);}catch{available=false;return null;}
   });
+  let archive;
+  try{archive=JSON.parse(localStorage.getItem(archiveKey));}catch{}
+  function retire(entry,saved){
+    if(!entry?.save)return;
+    archive=totals(archive,[entry]);
+    if(saved){
+      try{localStorage.setItem(archiveKey,JSON.stringify(archive));}catch{available=false;}
+    }
+  }
   function latest(){
     let selected=-1;
     slots.forEach((entry,i)=>{
@@ -81,18 +117,21 @@ export function saveLibrary(){
     });
     return selected>=0?selected:slots.findIndex(entry=>!entry);
   }
-  function store(i,save){
+  function store(i,save,restart=false){
     if(!slotKeys[i]||slots[i]?.damaged)return false;
+    const prior=slots[i];
     const date=Date.now();
     slots[i]={save:restore(save),date};
     available=write(save,i,date);
+    if(restart)retire(prior,available);
     return available;
   }
   function erase(i){
     if(!slots[i])return false;
     try{localStorage.removeItem(slotKeys[i]);}catch{return false;}
+    retire(slots[i],true);
     slots[i]=null;
     return true;
   }
-  return {slots,latest,store,erase,get available(){return available;}};
+  return {slots,latest,store,erase,allTime:()=>totals(archive,slots),get available(){return available;}};
 }

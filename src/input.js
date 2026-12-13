@@ -1,13 +1,15 @@
 import {actionFor,normalizeKey} from './bindings.js';
 import {touchControls} from './touch.js';
+import {mouseLook} from './mouselook.js';
 
 // The canvas owns relative mouse input only during play. Menu clicks never
 // start a swing, and a browser-initiated unlock (Esc) always pauses the clock.
 export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,slide,clear,bindInput}){
   // Keep each physical input independent, even when both slots are held.
   const keys=new Set();
-  let once=false,locked=false,pending=false,wantLock=false;
+  let once=false,locked=false,pending=null,wantLock=false;
   let ignoreEscapeUntil=0,closingWithEscape=false,deferredCapture=false;
+  const mouse=mouseLook(()=>wantLock&&document.pointerLockElement===canvas&&playing(),look,save);
   const touch=touchControls(canvas,save,{
     release,look,press(id){
       if(!playing())return;
@@ -23,13 +25,28 @@ export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,
   }
   const shortcuts=['sell','shopRoute','caves','audio','journal','track'];
   function reset(){
-    touch.reset();keys.clear();once=false;
+    mouse.reset();touch.reset();keys.clear();once=false;
     audio.setVacuum(false);
     clear();
   }
-  function failed(){
-    pending=false;
-    if(!locked)wantLock=false;
+  function requestLock(raw){
+    const request=pending={};
+    function failed(error){
+      if(pending!==request)return;
+      if(raw&&wantLock&&!menu()&&(!error||error.name==='NotSupportedError'||error.name==='TypeError')){
+        requestLock(false);
+        return;
+      }
+      pending=null;
+      if(!locked)wantLock=false;
+    }
+    try{
+      const result=raw?canvas.requestPointerLock({unadjustedMovement:true}):canvas.requestPointerLock();
+      // Promise-based browsers can also emit a late pointerlockerror for
+      // the raw request. Only legacy requests need that event to settle.
+      if(result?.catch)result.catch(failed);
+      else request.failed=failed;
+    }catch(error){failed(error);}
   }
   function capture(){
     // Resume can restore captured look during the countdown. Movement and
@@ -39,21 +56,23 @@ export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,
     if(closingWithEscape){deferredCapture=true;return;}
     if(pending||locked||menu()||!canvas.requestPointerLock)return;
     wantLock=true;
-    pending=true;
-    try{canvas.requestPointerLock()?.catch(failed);}catch{failed();}
+    mouse.reset();
+    requestLock(true);
   }
   function release(){
     deferredCapture=wantLock=false;
+    mouse.reset();
     if(document.pointerLockElement===canvas)document.exitPointerLock();
   }
-  document.addEventListener('pointerlockerror',failed);
+  document.addEventListener('pointerlockerror',()=>pending?.failed?.());
   document.addEventListener('pointerlockchange',()=>{
     const was=locked;
     locked=document.pointerLockElement===canvas;
-    pending=false;
+    pending=null;
     document.body.classList.toggle('locked',locked);
     if(locked){
       if(!wantLock||menu())release();
+      else ignoreEscapeUntil=0; // A new capture ends the previous unlock gesture.
     }else if(was&&wantLock){
       wantLock=false;
       reset();
@@ -61,12 +80,9 @@ export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,
       if(!menu())command('pause',true);
     }
   });
-  document.addEventListener('mousemove',e=>{
-    if(!playing()||!locked)return;
-    const k=.0025*save.sensitivity/100;
-    look(-e.movementX*k,e.movementY*k*(save.inverted?1:-1));
-  });
   function press(code,action){
+    // Directional actions can arrive between the last move and the next frame.
+    if(action==='dash'||action==='sell')mouse.update();
     if(action.startsWith('quest')){
       if(playing())command('selectQuest',+action.slice(5));
       return;
@@ -162,12 +178,13 @@ export function controls(canvas,save,audio,{playing,menu,command,look,dash,jump,
   addEventListener('pointercancel',e=>{if(e.pointerType==='mouse')reset();});
   return {
     reset,capture,release,key,
-    captured:()=>locked||pending&&wantLock,
+    captured:()=>locked||!!pending&&wantLock,
     mine:()=>touch.has('touchMine')||key('mine')||once,
     vacuum:()=>touch.has('touchVac')||key('vacuum'),
     takePress(){const down=once;once=false;return down;},
     axes:()=>touch.has('stick')?touch.axes():[+key('right')-key('left'),+key('forward')-key('back')],
     update(dt){
+      mouse.update();
       const yaw=+key('lookLeft')-key('lookRight'),pitch=+key('lookUp')-key('lookDown');
       if(yaw||pitch)look(yaw*dt*2.42,pitch*dt*1.57);
     }
